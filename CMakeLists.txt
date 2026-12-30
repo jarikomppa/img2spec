@@ -34,10 +34,18 @@ set(SOURCES
         src/imgui/imgui.cpp
         src/imgui/imgui.h
         src/imgui/imgui_draw.cpp
-        src/imgui/imgui_impl_sdl.cpp
-        src/imgui/imgui_impl_sdl.h
+        src/imgui/imgui_tables.cpp
+        src/imgui/imgui_widgets.cpp
+        src/imgui/imgui_impl_sdl2.cpp
+        src/imgui/imgui_impl_sdl2.h
+        src/imgui/imgui_impl_opengl2.cpp
+        src/imgui/imgui_impl_opengl2.h
         src/imgui/imgui_internal.h
-        src/imgui/imgui_user.inl
+        src/imgui/imstb_rectpack.h
+        src/imgui/imstb_textedit.h
+        src/imgui/imstb_truetype.h
+        src/imgui/imgui_user.cpp
+        src/imgui/imgui_user.h
 
         src/parson/parson.c
         src/parson/parson.h
@@ -136,8 +144,6 @@ else ()
     endif ()
 endif ()
 
-add_definitions(-DIMGUI_INCLUDE_IMGUI_USER_INL)
-
 add_executable(img2spec_video WIN32 ${SOURCES})
 set_target_properties(img2spec_video PROPERTIES OUTPUT_NAME "img2spec_video")
 # See LIBDITHER_SOURCES above: vendored C code requires C11.
@@ -162,6 +168,9 @@ endif ()
 # Black-box compatibility tests (M0). Requires Python 3, no third-party packages.
 include(CTest)
 if (BUILD_TESTING)
+    add_test(NAME history_selftest
+            COMMAND $<TARGET_FILE:img2spec_video> --history-selftest)
+    set_tests_properties(history_selftest PROPERTIES TIMEOUT 60)
     if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.12")
         find_package(Python3 COMPONENTS Interpreter)
         set(TEST_PYTHON "${Python3_EXECUTABLE}")

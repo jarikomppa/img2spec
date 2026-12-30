@@ -85,6 +85,13 @@ Exercises keyframe edge cases through `--pipe` without golden baselines:
 * keyframes shifted by a range start (negative frames) reproduce the
   corresponding slice of the original timeline with the same input frames.
 
+### `history_selftest` — Undo/Redo history (M4)
+
+Runs `img2spec_video --history-selftest` (hidden flag, no window): checks that
+adding a modifier and editing its parameter are separate undo steps, undo to
+an empty stack and redo chain restore the values, and that a burst of edits
+coalesces into a single undo entry. Registered in CTest.
+
 ### `test_frame_loader.cpp` — async preview loader (M2)
 
 Compiled C++ test for `video::FrameLoader`. It generates a short synthetic

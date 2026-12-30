@@ -63,7 +63,7 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 
 ## Gotchas
 
-- `IMGUI_INCLUDE_IMGUI_USER_INL` must be defined at compile time (CMakeLists.txt and vcxproj both set it).
+- ImGui is the upstream **1.93.2 WIP docking branch** in `src/imgui/` with the SDL2 + OpenGL2 backends (`imgui_impl_sdl2.*`, `imgui_impl_opengl2.*`); project widgets live in `imgui_user.h/.cpp` (old `IMGUI_INCLUDE_IMGUI_USER_INL` define and `imgui_impl_sdl.*` are gone). The main window uses `DockSpaceOverViewport` with `build_default_dock_layout()` (Window -> Reset layout); layout persists in git-ignored `imgui.ini`. Undo/Redo history (`history_*` in `main.cpp`) is snapshot-based with 500 ms debounce and `--history-selftest` CTest; presets are in File -> Load/Save preset.
 - ffmpeg must be in PATH or in the program folder for video export.
 - `--headless` and `--batch-stdin` are **not implemented** in code — do not reference them as functional.
 - Performance-sensitive code (M3, see `docs/m3-performance.md`): `NoiseModifier` uses a local MSVC-compatible LCG instead of `rand()` (bit-identical output across platforms); libdither palette lookups use `PaletteFlatCache` plus planar sRGB squared distance; ZX/C64 palette searches have SSE2 paths guarded by `IMG2SPEC_SSE2_PALETTE`/`LD_SSE2_DOUBLE_SEARCH` with scalar fallbacks. Optimizations must keep golden/CLI baselines byte-identical.
