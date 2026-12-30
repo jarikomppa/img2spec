@@ -113,8 +113,8 @@ ffmpeg (декодирование) -> img2spec_video --pipe (обработка
   (нумерация совпадает с кадрами `--keys`)
 - **Cleanup temporary files** удаляет 6 служебных файлов (`img2spec_export.isw`,
   `img2spec_export_keys.json`, `img2spec_export_progress.txt`, `img2spec_export_decode_progress.txt`,
-  `img2spec_export.bat`,
-  `img2spec_export_stderr.log`) **плюс** всё содержимое `temp/scr` и `temp/png`
+  `img2spec_export_stderr.log`; устаревший `img2spec_export.bat` от старых сборок
+  тоже удаляется, если присутствует) **плюс** всё содержимое `temp/scr` и `temp/png`
   (сами каталоги тоже удаляются); при выключенном Cleanup всё остаётся в `temp/`
 
 ---

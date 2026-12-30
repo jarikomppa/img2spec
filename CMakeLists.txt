@@ -1,15 +1,27 @@
 cmake_minimum_required(VERSION 3.7)
 project(Img2Spec)
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL2 REQUIRED)
 find_package(OpenGL REQUIRED)
 include_directories(${SDL2_INCLUDE_DIRS})
-include_directories("src/imgui" "src/parson" "src/stb" "src/platform")
+include_directories("src" "src/imgui" "src/parson" "src/stb" "src/platform")
 
 set(SOURCES
         src/main.cpp
+        src/platform/platform.cpp
+        src/platform/platform.h
+        src/platform/process.cpp
+        src/platform/process.h
+        src/core/cli.cpp
+        src/core/cli.h
+        src/core/convert.cpp
+        src/core/convert.h
+        src/video/video_decode.cpp
+        src/video/video_decode.h
 
         src/imgui/imconfig.h
         src/imgui/imgui.cpp
