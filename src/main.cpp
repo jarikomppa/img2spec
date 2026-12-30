@@ -116,6 +116,7 @@ int gOptScrubSkip = 1;   // video scrub refresh every N-th frame (1 = every fram
 int gOptTheme = 0;       // 0 Classic, 1 Dark, 2 Light
 bool gWindowKeyframes = false;
 float gLastProcessMs = 0.0f;
+unsigned int gImageEpoch = 0; // incremented after filter() for texture caches
 bool gOptImagesDocked = true;
 int gOptTopmost = 0;
 int gOptZoom = 2;
@@ -3235,6 +3236,7 @@ int main(int aParamc, char**aParams)
 			Uint64 t0 = SDL_GetPerformanceCounter();
 			process_image();
 			gDevice->filter();
+			gImageEpoch++;
 			Uint64 t1 = SDL_GetPerformanceCounter();
 			Uint64 freq = SDL_GetPerformanceFrequency();
 			if (freq > 0)

@@ -317,6 +317,9 @@ public:
 
 	virtual void attr_bitm()
 	{
+		if (mAttrEpoch != gImageEpoch)
+		{
+		mAttrEpoch = gImageEpoch;
 		int cellht;
 		switch (mOptCellSize)
 		{
@@ -358,6 +361,7 @@ public:
 		update_texture(gTextureAttr, gBitmapAttr);
 		update_texture(gTextureAttr2, gBitmapAttr2);
 		update_texture(gTextureBitm, gBitmapBitm);
+		}
 
 		ImVec2 picsize((float)gDevice->mXRes, (float)gDevice->mYRes);
 		ImGui::Image((ImTextureID)gTextureAttr, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f)); ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine();
