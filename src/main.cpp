@@ -177,6 +177,26 @@ bool gOptExportDumpScr = false;  // save per-frame raw dump to temp/scr
 bool gOptExportDumpPng = false;  // save per-frame .png to temp/png
 int gVideoExportIn = 0;   // first frame to export (inclusive)
 int gVideoExportOut = 0;  // last frame to export (inclusive)
+
+// Export queue (P4): jobs captured from the Export window settings, run
+// sequentially through start_video_export().
+struct ExportQueueJob
+{
+	char filename[1024];
+	int format, encoder, quality, scale, in, out;
+};
+static std::vector<ExportQueueJob> gExportQueue;
+static bool gExportQueueRunning = false;
+static void export_apply_job(const ExportQueueJob &j)
+{
+	_snprintf(gOptExportFilename, sizeof(gOptExportFilename), "%s", j.filename);
+	gOptExportFormat = j.format;
+	gOptExportEncoder = j.encoder;
+	gOptExportQuality = j.quality;
+	gOptExportScale = j.scale;
+	gVideoExportIn = j.in;
+	gVideoExportOut = j.out;
+}
 int gTimelineDragSide = 0;  // RMB-dragged export marker on timeline: 1=In, 2=Out
 
 static const char *export_format_ext()
@@ -2990,6 +3010,34 @@ int main(int aParamc, char**aParams)
 					{
 						start_video_export();
 					}
+					ImGui::SameLine();
+					if (ImGui::Button("Add to queue"))
+					{
+						ExportQueueJob job;
+						_snprintf(job.filename, sizeof(job.filename), "%s", gOptExportFilename);
+						job.format = gOptExportFormat;
+						job.encoder = gOptExportEncoder;
+						job.quality = gOptExportQuality;
+						job.scale = gOptExportScale;
+						job.in = gVideoExportIn;
+						job.out = gVideoExportOut;
+						gExportQueue.push_back(job);
+						ui_status_set(1, "Added to export queue (%d jobs)", (int)gExportQueue.size());
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Start queue") && !gExportQueue.empty())
+					{
+						gExportQueueRunning = true;
+						ExportQueueJob job = gExportQueue.front();
+						gExportQueue.erase(gExportQueue.begin());
+						export_apply_job(job);
+						export_clamp_range();
+						start_video_export();
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Clear queue")) gExportQueue.clear();
+					if (!gExportQueue.empty())
+						ImGui::Text("Queued: %d job(s)", (int)gExportQueue.size());
 					if (gVideoExportStatus[0])
 					{
 						ImVec4 col = (gVideoExportStatusKind == 2)
@@ -3640,6 +3688,19 @@ int main(int aParamc, char**aParams)
 
 		if (gVideoExportActive)
 			poll_video_export();
+		if (gExportQueueRunning && !gVideoExportActive && !gExportRunning)
+		{
+			if (!gExportQueue.empty())
+			{
+				ExportQueueJob job = gExportQueue.front();
+				gExportQueue.erase(gExportQueue.begin());
+				export_apply_job(job);
+				export_clamp_range();
+				start_video_export();
+			}
+			else
+				gExportQueueRunning = false;
+		}
 
 		// Undo/Redo history: record debounced edits from UI/menu changes.
 		if (s_histSkipNextNote)
