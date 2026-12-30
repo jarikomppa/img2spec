@@ -344,9 +344,103 @@ static void keyframe_mark_sidecar_dirty()
 	gKeyframesSidecarLastChange = SDL_GetTicks();
 }
 
+// --- Keyframe undo/redo (P1): snapshots of the keyframe table ---
+struct KeyframeHistState {
+	std::vector<int> frames;
+	std::vector<JSON_Value*> snaps;
+};
+static std::vector<KeyframeHistState> gKfUndoStack;
+static std::vector<KeyframeHistState> gKfRedoStack;
+
+static KeyframeHistState keyframe_capture_state()
+{
+	KeyframeHistState h;
+	h.frames.reserve((size_t)gKeyframeCount);
+	h.snaps.reserve((size_t)gKeyframeCount);
+	for (int i = 0; i < gKeyframeCount; i++)
+	{
+		h.frames.push_back(gKeyframes[i].frame);
+		h.snaps.push_back(gKeyframes[i].snapshot ? json_value_deep_copy(gKeyframes[i].snapshot) : NULL);
+	}
+	return h;
+}
+
+static void keyframe_free_state(KeyframeHistState& h)
+{
+	for (size_t i = 0; i < h.snaps.size(); i++)
+		if (h.snaps[i]) json_value_free(h.snaps[i]);
+	h.snaps.clear();
+	h.frames.clear();
+}
+
+static void keyframe_clear_history()
+{
+	for (size_t i = 0; i < gKfUndoStack.size(); i++) keyframe_free_state(gKfUndoStack[i]);
+	for (size_t i = 0; i < gKfRedoStack.size(); i++) keyframe_free_state(gKfRedoStack[i]);
+	gKfUndoStack.clear();
+	gKfRedoStack.clear();
+}
+
+static void keyframe_push_undo()
+{
+	gKfUndoStack.push_back(keyframe_capture_state());
+	if (gKfUndoStack.size() > 32)
+	{
+		keyframe_free_state(gKfUndoStack.front());
+		gKfUndoStack.erase(gKfUndoStack.begin());
+	}
+	for (size_t i = 0; i < gKfRedoStack.size(); i++) keyframe_free_state(gKfRedoStack[i]);
+	gKfRedoStack.clear();
+}
+
+static void keyframe_restore_state(const KeyframeHistState& h)
+{
+	for (int i = 0; i < gKeyframeCount; i++)
+	{
+		if (gKeyframes[i].snapshot) json_value_free(gKeyframes[i].snapshot);
+		gKeyframes[i].snapshot = 0;
+	}
+	gKeyframeCount = 0;
+	for (size_t i = 0; i < h.frames.size() && gKeyframeCount < KEYFRAME_MAX; i++)
+	{
+		gKeyframes[gKeyframeCount].frame = h.frames[i];
+		gKeyframes[gKeyframeCount].snapshot = h.snaps[i] ? json_value_deep_copy(h.snaps[i]) : NULL;
+		gKeyframeCount++;
+	}
+	gKeyframesLoaded = true;
+	keyframe_invalidate_caches();
+	keyframe_mark_sidecar_dirty();
+	gKeyframeSuspendCapture = true;
+	keyframe_apply(gVideoCurrentFrame);
+}
+
+static bool keyframe_can_undo() { return !gKfUndoStack.empty(); }
+static bool keyframe_can_redo() { return !gKfRedoStack.empty(); }
+
+static void keyframe_undo()
+{
+	if (gKfUndoStack.empty()) return;
+	KeyframeHistState prev = gKfUndoStack.back();
+	gKfUndoStack.pop_back();
+	gKfRedoStack.push_back(keyframe_capture_state());
+	keyframe_restore_state(prev);
+	keyframe_free_state(prev);
+}
+
+static void keyframe_redo()
+{
+	if (gKfRedoStack.empty()) return;
+	KeyframeHistState next = gKfRedoStack.back();
+	gKfRedoStack.pop_back();
+	gKfUndoStack.push_back(keyframe_capture_state());
+	keyframe_restore_state(next);
+	keyframe_free_state(next);
+}
+
 // Insert/replace a snapshot at exact frame, keeping the table sorted.
 static void keyframe_set_snapshot(int frame, JSON_Value *snapshot)
 {
+	keyframe_push_undo();
 	int idx = keyframe_find_exact(frame);
 	if (idx >= 0)
 	{
@@ -390,6 +484,7 @@ static void keyframe_delete(int frame)
 {
 	int idx = keyframe_find_exact(frame);
 	if (idx < 0) return;
+	keyframe_push_undo();
 	if (gKeyframes[idx].snapshot)
 		json_value_free(gKeyframes[idx].snapshot);
 	for (int j = idx; j < gKeyframeCount - 1; j++)
@@ -505,6 +600,7 @@ static void keyframe_clear()
 	gKeyframeCount = 0;
 	gKeyframesLoaded = false;
 	keyframe_invalidate_caches();
+	keyframe_clear_history();
 	if (gKeyframeClipboard) { json_value_free(gKeyframeClipboard); gKeyframeClipboard = NULL; }
 }
 

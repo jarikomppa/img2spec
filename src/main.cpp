@@ -2233,16 +2233,22 @@ int main(int aParamc, char**aParams)
 		// Undo/Redo keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z).
 		static bool s_histSkipNextNote = false;
 		bool histReqUndo = false, histReqRedo = false;
-		bool historyAvailable = !(gVideoMode && gKeyframesLoaded);
+		bool kfReqUndo = false, kfReqRedo = false;
+		bool keyframeMode = (gVideoMode && gKeyframesLoaded);
+		bool historyAvailable = !keyframeMode;
 		{
 			ImGuiIO& io = ImGui::GetIO();
-			if (historyAvailable && !io.WantTextInput && io.KeyCtrl)
+			if (!io.WantTextInput && io.KeyCtrl && (historyAvailable || keyframeMode))
 			{
 				if (ImGui::IsKeyPressed(ImGuiKey_Z, false))
 				{
-					if (io.KeyShift) histReqRedo = true; else histReqUndo = true;
+					if (io.KeyShift) { if (keyframeMode) kfReqRedo = true; else histReqRedo = true; }
+					else { if (keyframeMode) kfReqUndo = true; else histReqUndo = true; }
 				}
-				if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) histReqRedo = true;
+				if (ImGui::IsKeyPressed(ImGuiKey_Y, false))
+				{
+					if (keyframeMode) kfReqRedo = true; else histReqRedo = true;
+				}
 			}
 			if (!io.WantTextInput && io.KeyCtrl)
 			{
@@ -2311,13 +2317,24 @@ int main(int aParamc, char**aParams)
 			if (ImGui::BeginMenu("Edit"))
 			{
 				int undoCount = (int)s_undoStack.size() + (s_histPending ? 1 : 0);
-				if (ImGui::MenuItem("Undo", "Ctrl+Z", false, historyAvailable && undoCount > 0)) histReqUndo = true;
-				if (ImGui::MenuItem("Redo", "Ctrl+Y", false, historyAvailable && !s_redoStack.empty())) histReqRedo = true;
-				ImGui::Separator();
-				if (historyAvailable)
-					ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
+				if (keyframeMode)
+				{
+					if (ImGui::MenuItem("Undo keyframe", "Ctrl+Z", false, keyframe_can_undo())) kfReqUndo = true;
+					if (ImGui::MenuItem("Redo keyframe", "Ctrl+Y", false, keyframe_can_redo())) kfReqRedo = true;
+				}
 				else
-					ImGui::TextDisabled("Undo/Redo off while keyframes are loaded");
+				{
+					if (ImGui::MenuItem("Undo", "Ctrl+Z", false, undoCount > 0)) histReqUndo = true;
+					if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !s_redoStack.empty())) histReqRedo = true;
+				}
+				ImGui::Separator();
+				if (keyframeMode)
+				{
+					// In keyframe mode Ctrl+Z/Y work on the keyframe table
+					// (modifier stack undo is disabled, edits auto-capture).
+				}
+				else
+					ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Window"))
@@ -2414,6 +2431,10 @@ int main(int aParamc, char**aParams)
 			history_undo();
 		else if (histReqRedo)
 			history_redo();
+		else if (kfReqUndo)
+			keyframe_undo();
+		else if (kfReqRedo)
+			keyframe_redo();
 
 		if (gWindowModifierPalette)
 		{
@@ -2739,6 +2760,9 @@ int main(int aParamc, char**aParams)
 						gLastAppliedKeyframeIdx = -1;
 						gLastInterpFrame = -1;
 					}
+					if (ImGui::Button("Undo key") && keyframe_can_undo()) keyframe_undo();
+					ImGui::SameLine();
+					if (ImGui::Button("Redo key") && keyframe_can_redo()) keyframe_redo();
 					ImGui::Separator();
 					if (ImGui::BeginChild("##keylist", ImVec2(0, 0)))
 					{
