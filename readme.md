@@ -87,11 +87,16 @@ img2spec_video input.png workspace.isw -p output.png
 | `--keys <file>` | Load keyframes for per-frame parameter switching |
 | `--dump-scr <dir>` | Save every processed frame as raw device dump (`frame%06d.<ext>`) into `<dir>` |
 | `--dump-png <dir>` | Save every processed frame as PNG (`frame%06d.png`) into `<dir>` |
+| `--preset <file>` | Apply a preset JSON (Device + Stack snapshot) before processing/export |
+| `--batch <in-dir> <out-dir>` | Convert every image in a folder (no GUI) |
+| `--batch-format <fmt>` | Batch output format: `png` (default), `scr`, `h`, `inc` |
+| `--batch-recursive` | Recurse into subfolders during `--batch` |
+| `--batch-stdin` | Read JSON lines `{"input":"...","output":"...","format":"png"}` from stdin |
 
 Dump extensions depend on the device: ZX Spectrum / ZXHalfTile → `.scr`, ZX3x64 → `.3sc`
 (1 pixel set + 2 attribute sets, non-standard), C64Hires → `.h64`, C64Multicolor → `.m64`.
 
-`-p` writes a PNG image, not a video. `--batch-stdin` and `--headless` are not implemented. `--pipe` processes frames without opening the GUI. See the complete [macOS example](#macos) below.
+`-p` writes a PNG image, not a video. `--headless` is not implemented. `--pipe`, one-shot exports and `--batch` run without opening the GUI. See the complete [macOS example](#macos) below.
 
 ### Video Export Pipeline
 
