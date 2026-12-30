@@ -71,7 +71,9 @@ Still, if you find it useful, great!
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include "stb_image_resize.h"
 
+#ifndef VERSION
 #define VERSION "5.9"
+#endif
 
 #define SERIALIZE(x) json_object_dotset_number(root, #x, x);
 #define DESERIALIZE(x) if (json_object_dotget_value(root, #x) != NULL) x = json_object_dotget_number(root, #x);
@@ -982,7 +984,7 @@ static void presets_ensure_builtin()
 		fprintf(f,
 			"{\n"
 			"  \"About\": {\n"
-			"    \"WhatIsThis\": \"Image Spectrumizer \" VERSION \" preset file\",\n"
+			"    \"WhatIsThis\": \"Image Spectrumizer " VERSION " preset file\",\n"
 			"    \"Magic\": \"0x50534D49\",\n"
 			"    \"Version\": 4\n"
 			"  },\n"
@@ -1613,6 +1615,68 @@ static void apply_ui_style()
 	ImGui::GetStyle().ScaleAllSizes(gOptUiScale);
 }
 
+// Batch folder conversion (P4): process every image in inDir and write the
+// selected export format into outDir. No GUI / SDL required.
+static int run_batch_convert(const std::string &inDir, const std::string &outDir, const std::string &fmt)
+{
+	int kind = 0; // 0 png, 1 scr, 2 h, 3 inc
+	if (fmt == "png") kind = 0;
+	else if (fmt == "scr") kind = 1;
+	else if (fmt == "h") kind = 2;
+	else if (fmt == "inc") kind = 3;
+	else
+	{
+		fprintf(stderr, "batch: unknown format '%s' (use png|scr|h|inc)\n", fmt.c_str());
+		return 2;
+	}
+	const char *ext = (kind == 0) ? "png" : (kind == 1) ? gDevice->dumpext() : (kind == 2) ? "h" : "inc";
+	std::error_code ec;
+	std::filesystem::path root = std::filesystem::u8path(inDir);
+	if (!std::filesystem::is_directory(root, ec))
+	{
+		fprintf(stderr, "batch: input directory not found: %s\n", inDir.c_str());
+		return 1;
+	}
+	if (!platform::ensure_dir(outDir))
+	{
+		fprintf(stderr, "batch: cannot create output directory: %s\n", outDir.c_str());
+		return 1;
+	}
+	std::vector<std::filesystem::path> files;
+	for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::error_code fec;
+		if (it->is_regular_file(fec))
+			files.push_back(it->path());
+	}
+	std::sort(files.begin(), files.end());
+	int ok = 0, failed = 0;
+	for (const auto &p : files)
+	{
+		std::string inPath = p.u8string();
+		std::string extLower = platform::path_extension_lower(inPath);
+		if (extLower == ".isw" || extLower == ".json")
+			continue;
+		std::string stem = p.stem().u8string();
+		std::string outPath = platform::path_join(outDir, stem + "." + ext);
+		if (!loadimg((char *)inPath.c_str()))
+		{
+			fprintf(stderr, "batch: failed to load '%s'\n", inPath.c_str());
+			failed++;
+			continue;
+		}
+		process_image();
+		gDevice->filter();
+		if (kind == 0) savepng((char *)outPath.c_str());
+		else if (kind == 1) savescr((char *)outPath.c_str());
+		else if (kind == 2) saveh((char *)outPath.c_str());
+		else saveinc((char *)outPath.c_str());
+		ok++;
+	}
+	fprintf(stderr, "batch: %d converted, %d failed -> %s\n", ok, failed, outDir.c_str());
+	return failed ? 1 : 0;
+}
+
 // Build the default docking layout: previews in the centre, modifier stack on
 // the right, add/options on the left, histograms/attributes at the bottom.
 static void build_default_dock_layout(ImGuiID dockspace_id)
@@ -1706,6 +1770,15 @@ int main(int aParamc, char**aParams)
 				loadworkspace((char*)arg.c_str());
 		}
 	}
+
+	if (!opts.preset_path.empty())
+	{
+		if (!loadpreset_file(opts.preset_path.c_str()))
+			fprintf(stderr, "DIAG: main() preset load failed: %s\n", opts.preset_path.c_str());
+	}
+
+	if (!opts.batch_in.empty() && !opts.batch_out.empty())
+		return run_batch_convert(opts.batch_in, opts.batch_out, opts.batch_format);
 
 	// --pipe mode: workspace loaded above, now enter pipe loop (no SDL/GL)
 	if (pipe_mode)

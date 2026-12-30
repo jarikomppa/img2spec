@@ -122,6 +122,13 @@ set(LIBDITHER_SOURCES
 set(SOURCES ${SOURCES} ${LIBDITHER_SOURCES})
 
 if (WIN32)
+    enable_language(RC)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/win_version.rc.in"
+            "${CMAKE_CURRENT_BINARY_DIR}/win_version.rc" @ONLY)
+    set(SOURCES ${SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/win_version.rc")
+endif ()
+
+if (WIN32)
     set(SOURCES ${SOURCES}
             src/platform/win32.cpp
             src/platform/win32.h)
@@ -146,6 +153,8 @@ else ()
 endif ()
 
 add_executable(img2spec_video WIN32 ${SOURCES})
+target_compile_definitions(img2spec_video PRIVATE
+        VERSION="${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 set_target_properties(img2spec_video PROPERTIES OUTPUT_NAME "img2spec_video")
 # See LIBDITHER_SOURCES above: vendored C code requires C11.
 set_target_properties(img2spec_video PROPERTIES C_STANDARD 11)
@@ -225,8 +234,11 @@ if (BUILD_TESTING)
         add_test(NAME ui_smoke
                 COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ui_smoke.py"
                         --exe "$<TARGET_FILE:img2spec_video>")
+        add_test(NAME batch_cli
+                COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_batch.py"
+                        --exe "$<TARGET_FILE:img2spec_video>")
         set_tests_properties(ui_smoke PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
-        set_tests_properties(golden_pipe cli_export keyframes_semantics dither_determinism PROPERTIES TIMEOUT 300)
+        set_tests_properties(golden_pipe cli_export keyframes_semantics dither_determinism batch_cli PROPERTIES TIMEOUT 300)
 
         # FrameLoader unit test (uses ffmpeg if available; skip code 77 otherwise)
         add_executable(frame_loader_test

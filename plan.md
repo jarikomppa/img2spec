@@ -143,11 +143,10 @@
 - [ ] **Baseline-манифесты linux/darwin**
   - Прогнать `tests/test_golden.py --update` и `tests/test_cli.py --update`
     на Ubuntu/macOS, закоммитить `linux`/`darwin` секции манифестов.
-- [ ] **Единая версия**
-  - Сделано частично: `project(Img2Spec VERSION 5.9.0)`,
-    `CPACK_PACKAGE_VERSION_*` берутся из PROJECT_VERSION.
-  - Осталось: версия в `main.cpp`/`release.yml` (имена артефактов),
-    Windows version resource.
+- [x] **Единая версия** — `project(Img2Spec VERSION 5.9.0)`, VERSION из
+  CMake, `win_version.rc` (FileVersion/ProductVersion в exe),
+  `CPACK_PACKAGE_VERSION_*` и имена артефактов `release.yml` из версии/тега
+  (+ `.sha256` в релизе).
 - [ ] **Релизные артефакты**
   - macOS: `.app` bundle, `arm64` + `x86_64`/universal, codesign/notarization
     (или явно задокументировать отсутствие);
@@ -163,9 +162,9 @@
 ## P4. Продуктовые доработки
 
 - [ ] **CLI/batch**
-  - `--batch <dir-in> <dir-out>`, `--preset <file>`, `--export-format`,
-    `--batch-stdin` (JSON-строки), коды возврата и отчёт; сейчас только
-    одиночный экспорт и `--pipe`.
+  - Сделано: `--batch <dir-in> <dir-out>`, `--batch-format png|scr|h|inc`,
+    `--preset <file>`, отчёт и код возврата; CTest `batch_cli`.
+  - Осталось: `--batch-stdin` (JSON-строки) и рекурсивные подкаталоги.
 - [ ] **Пресеты/workspace**
   - Библиотека встроенных пресетов, привязка пресетов к видео/keyframes,
     MRU последних файлов, автосейв рядом с видео.
