@@ -52,12 +52,12 @@ PNG, raw binary SCR (`.scr`), C header (`.h`), assembler include (`.inc`)
 - Double-height timeline slider with frame-by-frame navigation
 - Play/pause with forward/backward skip buttons
 - All modifiers apply to every frame in real time
-- Export via File → Export video... (Windows GUI): mp4 / mkv with NVIDIA NVENC (HEVC), AMD AMF (HEVC), or software x264 (H.264); gif via palettegen+paletteuse (no audio)
+- Export via File → Export video... : mp4 / mkv with NVIDIA NVENC (HEVC), AMD AMF (HEVC), or software x264 (H.264); gif via palettegen+paletteuse (no audio)
 - Configurable quality (CRF/QP, mp4/mkv) and scale multiplier (1x-32x)
 - Export range: In/Out markers with RMB-drag on the timeline (LMB keeps scrubbing), sliders + exact frame fields in the Export window; off-range timeline parts are dimmed
 - Audio muxed from source during encoding (single pass, AAC; cut to the export range)
 
-GUI export, progress, and cancellation are currently implemented only on Windows. On macOS, use the [Terminal video pipeline](#macos); the GUI's **Start export** button does not start an export.
+GUI export, progress and cancellation use the cross-platform triple-pipe pipeline (`ffmpeg → img2spec --pipe → ffmpeg`) and work on Windows, Linux and macOS. The [Terminal video pipeline](#macos) remains available for scripting; ffmpeg and ffprobe must be in PATH (or next to the executable).
 
 ### Video Keyframes
 
@@ -170,7 +170,7 @@ For saved modifiers, add `workspace.isw` before `--pipe`. Set `--width` and `--h
 
 ### Visual Studio
 
-Open `img2spectrum.vcxproj`. v120 toolset (VS2013). Win32 and x64 configs. SDL2 expected at `\libraries\sdl2\`.
+Generate the solution with CMake (`cmake -S . -B build -A x64 -DSDL2_DIR="<sdl2>\cmake"`), then open `build/Img2Spec.sln` (VS2022 toolset, x64 Release). The old pre-CMake `img2spectrum.vcxproj` is not maintained (libdither requires C11).
 
 ### MinGW cross-compile (Linux to Windows)
 
