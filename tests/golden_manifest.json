@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "baselines": {
+    "win32": {
+      "zx_base": {
+        "bytes": 393216,
+        "sha256": "8497b09cc4637e1855a74148ce6429ad966b78a2366f8c7dcb45e112ed84ef27"
+      },
+      "zx_filters": {
+        "bytes": 393216,
+        "sha256": "e78b456f0bcec685945ea6c71b89c1701d6a6eef193ca67ec2592864f4bfdb07"
+      },
+      "zx_mono_riemersma": {
+        "bytes": 393216,
+        "sha256": "001ef91ad40e270c11efdb081c784976c0f73343625a8f0d06af5f4ccef8ac4c"
+      },
+      "zx_dump": {
+        "bytes": 196608,
+        "sha256": "c8368322f8de3d78e0ab7e44ee9e36bc864c81de16e10fbd36ab5ca8ce42b843",
+        "outputs": {
+          "frame000000.scr": {
+            "bytes": 6912,
+            "sha256": "b054f3e0f31e87523512581ff0fee9a7155d9589a483733dfe119cb4a6cbf41d"
+          },
+          "frame000000.png": {
+            "bytes": 2759,
+            "sha256": "d1567d1b0a016c3186f5d48ffe5b9888700462fd2e7dfda381780e8573cc1042"
+          }
+        }
+      },
+      "zx3x64": {
+        "bytes": 393216,
+        "sha256": "ec186ce08131da0490ed655cf98347da10f283889d7450f4e8710c5364b8a7ca"
+      },
+      "zxhalftile": {
+        "bytes": 393216,
+        "sha256": "09e17c1e290aeb3293b7747d9a2c3b287212a0a1f0580cb56f3fa60d462c1e36"
+      },
+      "c64hires": {
+        "bytes": 512000,
+        "sha256": "364ba4057f56d8328527e0ce2ee40ded123cb036f0178724f64b797039f523aa"
+      },
+      "c64multicolor": {
+        "bytes": 512000,
+        "sha256": "28adf842ca27fc15762d29ec7a17a7da6d9a3b1567b32ff918476adcbbed6815"
+      },
+      "zx_rgb_keys_step": {
+        "bytes": 786432,
+        "sha256": "29c2c0011f5b3fd31a94f07cc62b202ad546d5251faa061a1717149e60954482"
+      },
+      "zx_rgb_keys_interp": {
+        "bytes": 786432,
+        "sha256": "507283658da560a40fc429186f5e9a69775967dcf40213296d6dd2cfa0ac9864"
+      },
+      "legacy_v54": {
+        "bytes": 393216,
+        "sha256": "e1c9e9db92742a3c55a6bae218b665f9c08b1b3eae6ad64e14c4aceb8dd70a3f"
+      },
+      "zx_dithers": {
+        "bytes": 393216,
+        "sha256": "dd5c9f4844fdef35b05bdfb2eaa22a25973bc5d6d65b1f616e0a5dec23b0d56e"
+      }
+    }
+  }
+}

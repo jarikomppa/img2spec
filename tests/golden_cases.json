@@ -1,0 +1,117 @@
+[
+  {
+    "name": "zx_base",
+    "workspace": "fixtures/workspaces/zx_base.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  },
+  {
+    "name": "zx_filters",
+    "workspace": "fixtures/workspaces/zx_filters.isw",
+    "width": 320,
+    "height": 200,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  },
+  {
+    "name": "zx_dithers",
+    "workspace": "fixtures/workspaces/zx_dithers.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  },
+  {
+    "name": "zx_mono_riemersma",
+    "workspace": "fixtures/workspaces/zx_mono_riemersma.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  },
+  {
+    "name": "zx_dump",
+    "workspace": "fixtures/workspaces/zx_base.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 1,
+    "dumps": {
+      "scr": "scr",
+      "png": "png"
+    }
+  },
+  {
+    "name": "zx3x64",
+    "workspace": "fixtures/workspaces/zx3x64.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  },
+  {
+    "name": "zxhalftile",
+    "workspace": "fixtures/workspaces/zxhalftile.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  },
+  {
+    "name": "c64hires",
+    "workspace": "fixtures/workspaces/c64hires.isw",
+    "width": 320,
+    "height": 200,
+    "out_width": 320,
+    "out_height": 200,
+    "frames": 2
+  },
+  {
+    "name": "c64multicolor",
+    "workspace": "fixtures/workspaces/c64multicolor.isw",
+    "width": 320,
+    "height": 200,
+    "out_width": 320,
+    "out_height": 200,
+    "frames": 2
+  },
+  {
+    "name": "zx_rgb_keys_step",
+    "workspace": "fixtures/workspaces/zx_rgb_keys.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 4,
+    "keys": "fixtures/keys/zx_rgb_keys.keyframes.json"
+  },
+  {
+    "name": "zx_rgb_keys_interp",
+    "workspace": "fixtures/workspaces/zx_rgb_keys.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 4,
+    "keys": "fixtures/keys/zx_rgb_keys.keyframes.json",
+    "interpolate": true
+  },
+  {
+    "name": "legacy_v54",
+    "workspace": "fixtures/workspaces/legacy_v54.isw",
+    "width": 256,
+    "height": 192,
+    "out_width": 256,
+    "out_height": 192,
+    "frames": 2
+  }
+]

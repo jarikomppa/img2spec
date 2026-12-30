@@ -139,3 +139,26 @@ endif ()
 if (APPKIT)
     target_link_libraries(img2spec_video ${APPKIT})
 endif ()
+
+# Black-box compatibility tests (M0). Requires Python 3, no third-party packages.
+include(CTest)
+if (BUILD_TESTING)
+    if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.12")
+        find_package(Python3 COMPONENTS Interpreter)
+        set(TEST_PYTHON "${Python3_EXECUTABLE}")
+    else ()
+        find_package(PythonInterp 3)
+        set(TEST_PYTHON "${PYTHON_EXECUTABLE}")
+    endif ()
+    if (TEST_PYTHON)
+        add_test(NAME golden_pipe
+                COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_golden.py"
+                        --exe "$<TARGET_FILE:img2spec_video>")
+        add_test(NAME cli_export
+                COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py"
+                        --exe "$<TARGET_FILE:img2spec_video>")
+        set_tests_properties(golden_pipe cli_export PROPERTIES TIMEOUT 300)
+    else ()
+        message(WARNING "Python 3 interpreter not found; CTest compatibility tests are disabled")
+    endif ()
+endif ()

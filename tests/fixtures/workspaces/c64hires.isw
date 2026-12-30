@@ -1,0 +1,19 @@
+{
+  "About": {
+    "WhatIsThis": "Image Spectrumizer 5.9 workspace file",
+    "Magic": "0x50534D49",
+    "Version": 4
+  },
+  "Config": {
+    "gDeviceId": 3
+  },
+  "Device": {
+    "Name": "C64Hires",
+    "mOptAttribOrder": 0,
+    "mOptPaper": 0,
+    "mOptCellSize": 0,
+    "mOptWidthCells": 40,
+    "mOptHeightCells": 25
+  },
+  "Stack": {}
+}

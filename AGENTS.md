@@ -37,13 +37,16 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 - `src/stb/` — vendored stb libraries (image load/write/resize).
 - `src/platform/` — platform shims for file dialogs (`win32.cpp`, `nonwin32.cpp`).
 - `img/` — screenshots for README (main-window.png, keyframes-ui.png, export-window.png).
+- `tests/` — black-box Python 3 compatibility tests, fixtures, golden baselines, benchmark (see `tests/README.md`).
+- `docs/` — milestone baseline notes (`m0-baseline.md`).
+- `.github/workflows/ci.yml` — Windows/Linux/macOS build + CTest CI.
 - `README.md` — English documentation.
 - `README_ru.md` — Russian documentation.
 
 ## Key architecture facts
 
 - **Devices** (`src/device.h`): abstract interface for target formats (ZX Spectrum, ZX 3x64, C64 HiRes, C64 Multicolor). Each device is a header-only class.
-- **Modifiers** (`src/modifier.h`): stackable image processing pipeline. Each modifier is header-only, has `ui()`, `process()`, `serialize()`, `deserialize()`. 14 modifiers total: ScalePos, Quantize, Ordered Dither, Error Diffusion Dither, Edge, Blur, Min/Max, HSV, YIQ, RGB, Contrast, Curve, Noise, SuperBlack.
+- **Modifiers** (`src/modifier.h`): stackable image processing pipeline. Each modifier is header-only, has `ui()`, `process()`, `serialize()`, `deserialize()`. 15 modifiers total: ScalePos, Quantize, Ordered Dither, Error Diffusion Dither, Mono Dither, Edge, Blur, Min/Max, HSV, YIQ, RGB, Contrast, Curve, Noise, SuperBlack.
 - **Workspace files** (`.isw`): JSON files via parson. Save/load all device + modifier state. Uses dot-notation (`json_object_dotset_number`).
 - **Pipe mode** (`--pipe`): reads raw RGB24 frames from stdin, processes through device + modifiers, writes RGBA to stdout. Frame size determined by `--width` / `--height` or device resolution.
 - **Video export**: triple-pipe chain: `ffmpeg (decode) → img2spec --pipe (process) → ffmpeg (encode)`. Runs in a batch file on Windows. Progress parsed from ffmpeg `-progress` output.
@@ -62,7 +65,7 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 - `IMGUI_INCLUDE_IMGUI_USER_INL` must be defined at compile time (CMakeLists.txt and vcxproj both set it).
 - ffmpeg must be in PATH or in the program folder for video export.
 - `--headless` appears in the README but is **not implemented** in code — do not reference it as functional.
-- No tests, no lint, no CI. Verify changes by building and running manually.
+- Tests/CI: run CTest after building (`ctest --test-dir build -C Release --output-on-failure` on Windows; `ctest --test-dir build --output-on-failure` on Linux/macOS, Linux CLI export needs `xvfb-run -a`). Golden hashes are per-platform in `tests/golden_manifest.json` and `tests/cli_manifest.json`; no baseline for a platform falls back to a determinism check. No lint.
 - Commit messages mix English conventional prefixes (`docs:`, `chore:`) with Russian descriptions.
 - Static linking for MinGW cross-builds (`-static` in cmake flags).
 - Output binary is `img2spec_video.exe` (both CMake and vcxproj). Renamed from original `img2spec` to distinguish the fork.
