@@ -20,6 +20,7 @@ public:
 
 		mOptWidthCells = mXRes / 8;
 		mOptHeightCells = mYRes / 8;
+		mAttrEpoch = 0xFFFFFFFFu;
 
 		memset(mAttributes, 0, 128 * 64 * 8 * 2);
 		memset(mBitmap, 0, 128 * 512);
