@@ -56,30 +56,83 @@ public:
 
 	static int rgb_to_c64_pal(int c, int first, int count)
 	{
+		static short sr[16], sg[16], sb[16];
+		static int idx_table[16];
+		static bool ready = false;
+		if (!ready)
+		{
+			for (int k = 0; k < 16; k++)
+			{
+				int p = gC64Palette[k];
+				sr[k] = (short)((p >> 16) & 0xff);
+				sg[k] = (short)((p >> 8) & 0xff);
+				sb[k] = (short)(p & 0xff);
+				idx_table[k] = k;
+			}
+			ready = true;
+		}
 		int i;
 		int r = (c >> 16) & 0xff;
 		int g = (c >> 8) & 0xff;
 		int b = (c >> 0) & 0xff;
-		int bestdist = 256 * 256 * 4;
-		int best = 0;
-
-		for (i = first; i < first + count; i++)
+		int end = first + count;
+		if (end > 16) end = 16;
+		int start = first < 0 ? 0 : first;
+		int bestkey = 0x7fffffff;
+#ifdef IMG2SPEC_SSE2_PALETTE
+		if (end - start >= 8)
 		{
-			int s_b = (gC64Palette[i] >> 0) & 0xff;
-			int s_g = (gC64Palette[i] >> 8) & 0xff;
-			int s_r = (gC64Palette[i] >> 16) & 0xff;
-
-			int dist = (r - s_r) * (r - s_r) +
-				(g - s_g) * (g - s_g) +
-				(b - s_b) * (b - s_b);
-
-			if (dist < bestdist)
+			__m128i vr = _mm_set1_epi16((short)r);
+			__m128i vg = _mm_set1_epi16((short)g);
+			__m128i vb = _mm_set1_epi16((short)b);
+			__m128i zero = _mm_setzero_si128();
+			__m128i minv = _mm_set1_epi32(0x7fffffff);
+			for (i = start; i + 8 <= end; i += 8)
 			{
-				best = i;
-				bestdist = dist;
+				__m128i pr = _mm_loadu_si128((const __m128i*)(sr + i));
+				__m128i pg = _mm_loadu_si128((const __m128i*)(sg + i));
+				__m128i pb = _mm_loadu_si128((const __m128i*)(sb + i));
+				__m128i dr = _mm_sub_epi16(vr, pr);
+				__m128i dg = _mm_sub_epi16(vg, pg);
+				__m128i db = _mm_sub_epi16(vb, pb);
+				__m128i sqr = _mm_mullo_epi16(dr, dr);
+				__m128i sqg = _mm_mullo_epi16(dg, dg);
+				__m128i sqb = _mm_mullo_epi16(db, db);
+				__m128i lo = _mm_add_epi32(
+					_mm_add_epi32(_mm_unpacklo_epi16(sqr, zero), _mm_unpacklo_epi16(sqg, zero)),
+					_mm_unpacklo_epi16(sqb, zero));
+				__m128i hi = _mm_add_epi32(
+					_mm_add_epi32(_mm_unpackhi_epi16(sqr, zero), _mm_unpackhi_epi16(sqg, zero)),
+					_mm_unpackhi_epi16(sqb, zero));
+				__m128i ilo = _mm_loadu_si128((const __m128i*)(idx_table + i));
+				__m128i ihi = _mm_loadu_si128((const __m128i*)(idx_table + i + 4));
+				__m128i klo = _mm_or_si128(_mm_slli_epi32(lo, 8), ilo);
+				__m128i khi = _mm_or_si128(_mm_slli_epi32(hi, 8), ihi);
+				__m128i m = _mm_cmplt_epi32(klo, minv);
+				minv = _mm_or_si128(_mm_and_si128(m, klo), _mm_andnot_si128(m, minv));
+				m = _mm_cmplt_epi32(khi, minv);
+				minv = _mm_or_si128(_mm_and_si128(m, khi), _mm_andnot_si128(m, minv));
 			}
+			if (i > start)
+			{
+				int tmp[4];
+				_mm_storeu_si128((__m128i*)tmp, minv);
+				for (int k = 0; k < 4; k++)
+					if (tmp[k] < bestkey) bestkey = tmp[k];
+			}
+			start = i;
 		}
-		return best; // gSpeccyPalette[best] | 0xff000000;
+#endif
+		for (i = start; i < end; i++)
+		{
+			int dr = r - sr[i];
+			int dg = g - sg[i];
+			int db = b - sb[i];
+			int dist = dr * dr + dg * dg + db * db;
+			int key = (dist << 8) | i;
+			if (key < bestkey) bestkey = key;
+		}
+		return bestkey & 255;
 	}
 
 	virtual int estimate_rgb(int c)
@@ -170,8 +223,7 @@ public:
 					for (j = 0; j < 8; j++)
 					{
 						int loc = (y * cellht + i) * gDevice->mXRes + x * 8 + j;
-						int r = rgb_to_c64_pal(gBitmapProc[loc], 0, 16);
-						gBitmapSpec[loc] = r;
+						int r = gBitmapSpec[loc];
 						counts[r]++;
 					}
 				}

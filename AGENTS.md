@@ -52,7 +52,6 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 - **Pipe mode** (`--pipe`): reads raw RGB24 frames from stdin, processes through device + modifiers, writes RGBA to stdout. Frame size determined by `--width` / `--height` or device resolution.
 - **Video export**: triple-pipe chain: `ffmpeg (decode) → img2spec --pipe (process) → ffmpeg (encode)`, spawned directly through `platform::start_pipeline` (no shell, no `.bat`) on Windows and POSIX. Progress parsed from ffmpeg `-progress` output (decode + encode files). Range export shifts keyframe frames by `-gVideoExportIn` to match pipe frame numbering. Success/failure is tracked via `gVideoExportStatus*` and shown in the Export window. Mutually exclusive with pipe mode as before.
 - **Async video preview** (`src/video/frame_loader.*`, `src/videopipeline.h`): `video::FrameLoader` worker thread keeps a persistent ffmpeg pipe, coalesces scrub requests and terminates the child on stop. GUI uses `request_video_frame()` / `poll_video_frame()`; `get_video_frame()` remains the synchronous fallback for headless callers.
-- **`--batch-stdin`**: reads JSON lines from stdin for batch image processing.
 - **Video keyframes** (`src/keyframemanager.h`): `VideoKeyframe` struct with `int frame` + `JSON_Value* snapshot`. Stored in `gKeyframes[4096]`, always sorted by frame with one key per frame (sidecar/`--keys` loading sorts and deduplicates). Auto-capture on parameter change. Hold semantics (apply until next keyframe). Sidecar file: `<video>.keyframes.json`.
 - **Keyframe interpolation** (`--interpolate`): JSON numeric lerp between keyframe snapshots. Falls back to step when device types, modifier counts or modifier types differ. Enabled via checkbox or CLI flag. Mutations invalidate both step and interpolation caches.
 - **Serialization helpers**: `serialize_snapshot_to_json()` and `deserialize_snapshot_from_json()` used by workspace save/load, video export, and keyframe system.
@@ -66,7 +65,9 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 
 - `IMGUI_INCLUDE_IMGUI_USER_INL` must be defined at compile time (CMakeLists.txt and vcxproj both set it).
 - ffmpeg must be in PATH or in the program folder for video export.
-- `--headless` appears in the README but is **not implemented** in code — do not reference it as functional.
+- `--headless` and `--batch-stdin` are **not implemented** in code — do not reference them as functional.
+- Performance-sensitive code (M3, see `docs/m3-performance.md`): `NoiseModifier` uses a local MSVC-compatible LCG instead of `rand()` (bit-identical output across platforms); libdither palette lookups use `PaletteFlatCache` plus planar sRGB squared distance; ZX/C64 palette searches have SSE2 paths guarded by `IMG2SPEC_SSE2_PALETTE`/`LD_SSE2_DOUBLE_SEARCH` with scalar fallbacks. Optimizations must keep golden/CLI baselines byte-identical.
+- Benchmarks: `python tests/benchmark.py --exe ... --runs 2 --frames 8 --json ...` (pipe core); `python tests/benchmark_video.py --exe ... --workspace ...` (full ffmpeg decode -> `--pipe` -> encode chain).
 - Tests/CI: run CTest after building (`ctest --test-dir build -C Release --output-on-failure` on Windows; `ctest --test-dir build --output-on-failure` on Linux/macOS; one-shot CLI and `--pipe` no longer need an X display). Golden hashes are per-platform in `tests/golden_manifest.json` and `tests/cli_manifest.json`; no baseline for a platform falls back to a determinism check. No lint.
 - Commit messages mix English conventional prefixes (`docs:`, `chore:`) with Russian descriptions.
 - Static linking for MinGW cross-builds (`-static` in cmake flags).

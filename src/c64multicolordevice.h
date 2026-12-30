@@ -140,8 +140,7 @@ public:
 					for (j = 0; j < 8; j += 2) // halve x res
 					{
 						int loc = (y * cellht + i) * gDevice->mXRes + x * 8 + j;
-						int r = rgb_to_c64_pal(gBitmapProc[loc], 0, 16);
-						gBitmapSpec[loc] = r;
+						int r = gBitmapSpec[loc];
 						counts[r]++;
 					}
 				}

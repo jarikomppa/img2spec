@@ -1096,32 +1096,42 @@ void pipe_loop()
 
 	unsigned char *buf = new unsigned char[spixels * 3];
 	unsigned char *frame_out = new unsigned char[dpixels * 4];
+	unsigned int *sourceBuf = 0;
+	int sourceCap = 0;
 	int frameCount = 0;
 	while (fread(buf, 1, spixels * 3, stdin) == (size_t)(spixels * 3))
 	{
-		// Store full-resolution source for modifiers (ScalePos etc.)
-		if (gSourceImageData)
-			stbi_image_free(gSourceImageData);
-		gSourceImageData = (unsigned int *)malloc(sw * sh * 4);
+		// Store full-resolution source for modifiers (ScalePos etc.).
+		// The buffer is reused across frames; only grow it when the input
+		// resolution increases.
+		if (sourceCap < spixels)
+		{
+			free(sourceBuf);
+			sourceBuf = (unsigned int *)malloc((size_t)spixels * 4);
+			sourceCap = spixels;
+		}
+		gSourceImageData = sourceBuf;
 		gSourceImageX = sw;
 		gSourceImageY = sh;
 		if (gSourceImageData)
 			core::rgb24_to_word(spixels, buf, gSourceImageData);
 
 		// Copy center-clipped version into device buffer
-		for (int y = 0; y < dh; y++)
+		if (sw == dw && sh == dh && gSourceImageData)
 		{
-			for (int x = 0; x < dw; x++)
+			memcpy(gBitmapOrig, gSourceImageData, (size_t)dpixels * 4);
+		}
+		else
+		{
+			for (int y = 0; y < dh; y++)
 			{
-				int pix = 0xff000000;
-				if (x < sw && y < sh)
+				for (int x = 0; x < dw; x++)
 				{
-					int r = buf[(y * sw + x) * 3 + 0];
-					int g = buf[(y * sw + x) * 3 + 1];
-					int b = buf[(y * sw + x) * 3 + 2];
-					pix = r | (g << 8) | (b << 16) | 0xff000000;
+					unsigned int pix = 0xff000000;
+					if (x < sw && y < sh && gSourceImageData)
+						pix = gSourceImageData[y * sw + x];
+					gBitmapOrig[y * dw + x] = pix;
 				}
-				gBitmapOrig[y * dw + x] = pix;
 			}
 		}
 
@@ -1147,6 +1157,8 @@ void pipe_loop()
 	delete[] frame_out;
 	fprintf(stderr, "DIAG: pipe_loop() processed %d frames\n", frameCount);
 	delete[] buf;
+	free(sourceBuf);
+	gSourceImageData = 0;
 }
 
 int main(int aParamc, char**aParams)

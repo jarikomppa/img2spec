@@ -128,3 +128,21 @@ python tests/benchmark.py --exe build/Release/img2spec_video.exe \
 For each case it reports one-frame process startup time and steady-state
 ms/frame/fps derived from a longer run, separate from one-time startup cost.
 It is intentionally not part of CTest because timings are machine dependent.
+
+### Video pipeline benchmark (M3)
+
+`benchmark_video.py` measures the real three-stage video export chain
+(`ffmpeg decode -> img2spec --pipe -> ffmpeg encode`) on a synthetic clip
+generated with ffmpeg:
+
+```bash
+python tests/benchmark_video.py --exe build/Release/img2spec_video.exe \
+    --workspace tests/fixtures/workspaces/zx_base.isw \
+    --seconds 4 --runs 2 --json out/video-benchmark.json
+```
+
+It reports `decode_only`, `process_only` (to a null sink) and `full_pipeline`
+(H.264/libx264) wall time, realtime factor and effective fps. Exits with code
+77 when ffmpeg/ffprobe are not in PATH. Also manual, not part of CTest.
+
+M3 baseline comparison: `docs/m3-performance.md`.

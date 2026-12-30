@@ -34,8 +34,10 @@ struct PaletteHashEntry {
 };
 typedef struct PaletteHashEntry PaletteHashEntry;
 
+typedef struct PaletteFlatCache PaletteFlatCache;
+
 struct CachedPalette {
-    PaletteHashEntry* hash;
+    PaletteFlatCache* cache;
     Tetrapal* tetrapal;
     FloatPalette* lookup_palette;
     BytePalette* target_palette;
@@ -44,7 +46,10 @@ struct CachedPalette {
     enum ColorComparisonMode mode;
     uint8_t r_shift, g_shift, b_shift; // for faster cache lookups at reduced precision
     bool reduce;
-
+    double* srgb_r;   // planar sRGB lookup palette components (SRGB mode only)
+    double* srgb_g;
+    double* srgb_b;
+    size_t srgb_n;
 };
 typedef struct CachedPalette CachedPalette;
 

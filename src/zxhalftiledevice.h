@@ -142,7 +142,8 @@ public:
 					for (j = 0; j < 8; j++)
 					{
 						int loc = (y * cellht + i) * gDevice->mXRes + x * 8 + j;
-						int r = rgb_to_speccy_pal(gBitmapProc[loc], brights, 8);
+						int idx = gBitmapSpec[loc];
+						int r = (idx >= brights && idx < brights + 8) ? idx : rgb_to_speccy_pal(gBitmapProc[loc], brights, 8);
 						gBitmapSpec[loc] = r;
 						if (mOptTileType == 0)
 						{
