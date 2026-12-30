@@ -115,7 +115,8 @@ public:
 					for (j = 0; j < 8; j++)
 					{
 						int loc = (y * cellht + i) * gDevice->mXRes + x * 8 + j;
-						int r = rgb_to_speccy_pal(gBitmapProc[loc], palofs, 64);
+						int idx = gBitmapSpec[loc];
+						int r = (idx >= palofs && idx < palofs + 64) ? idx : rgb_to_speccy_pal(gBitmapProc[loc], palofs, 64);
 						gBitmapSpec[loc] = r;
 						counts[r]++;
 					}

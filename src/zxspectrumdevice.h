@@ -1,5 +1,10 @@
 #define SPEC_Y(y)  (((y) & 0xff00) | ((((y) >> 0) & 7) << 3) | ((((y) >> 3) & 7) << 0) | (((y) >> 6) & 3) << 6)
 
+#if defined(_M_X64) || defined(_M_IX86) || defined(__SSE2__) || defined(__x86_64__) || defined(__i386__)
+#define IMG2SPEC_SSE2_PALETTE 1
+#include <emmintrin.h>
+#endif
+
 int gSpeccyPalette[16 + 3 * 64]
 {
 	0x000000, // black
@@ -23,6 +28,30 @@ int gSpeccyPalette[16 + 3 * 64]
 		//#include "pal3x64.h"
 #include "pal3x64_measured.h"
 };
+
+// Precomputed palette component tables shared by the nearest-color search and
+// the two-color cell picker (indices 0..207 of gSpeccyPalette).
+static short gSpecPalR[208], gSpecPalG[208], gSpecPalB[208];
+static short gSpecPalRG[208 * 2];
+static int gSpecPalIdx[208];
+static bool gSpecPalReady = false;
+
+static void ensure_spec_pal_tables()
+{
+	if (gSpecPalReady)
+		return;
+	for (int i = 0; i < 208; i++)
+	{
+		int p = gSpeccyPalette[i];
+		gSpecPalR[i] = (short)((p >> 16) & 0xff);
+		gSpecPalG[i] = (short)((p >> 8) & 0xff);
+		gSpecPalB[i] = (short)(p & 0xff);
+		gSpecPalRG[i * 2 + 0] = gSpecPalR[i];
+		gSpecPalRG[i * 2 + 1] = gSpecPalG[i];
+		gSpecPalIdx[i] = i;
+	}
+	gSpecPalReady = true;
+}
 
 class ZXSpectrumDevice : public Device
 {
@@ -72,30 +101,67 @@ public:
 
 	static int rgb_to_speccy_pal(int c, int first, int count)
 	{
+		ensure_spec_pal_tables();
 		int i;
 		int r = (c >> 16) & 0xff;
 		int g = (c >> 8) & 0xff;
 		int b = (c >> 0) & 0xff;
-		int bestdist = 256 * 256 * 4;
-		int best = 0;
-
-		for (i = first; i < first + count; i++)
+		int end = first + count;
+		if (end > 208) end = 208;
+		int bestkey = 0x7fffffff;
+		int start = first;
+#ifdef IMG2SPEC_SSE2_PALETTE
+		if (end - start >= 8)
 		{
-			int s_b = (gSpeccyPalette[i] >> 0) & 0xff;
-			int s_g = (gSpeccyPalette[i] >> 8) & 0xff;
-			int s_r = (gSpeccyPalette[i] >> 16) & 0xff;
-
-			int dist = (r - s_r) * (r - s_r) +
-				(g - s_g) * (g - s_g) +
-				(b - s_b) * (b - s_b);
-
-			if (dist < bestdist)
+			/* pmaddwd computes dr^2+dg^2 for 4 entries at once; the index is
+			   packed into the low byte so the lowest index wins ties. */
+			__m128i vrg = _mm_set1_epi32((int)(((unsigned)g << 16) | (unsigned)r));
+			__m128i vb = _mm_set1_epi16((short)b);
+			__m128i zero = _mm_setzero_si128();
+			__m128i minv = _mm_set1_epi32(0x7fffffff);
+			for (i = start; i + 8 <= end; i += 8)
 			{
-				best = i;
-				bestdist = dist;
+				for (int half = 0; half < 2; half++)
+				{
+					int ii = i + half * 4;
+					__m128i prg = _mm_loadu_si128((const __m128i*)(gSpecPalRG + ii * 2));
+					__m128i drg = _mm_sub_epi16(vrg, prg);
+					__m128i sum = _mm_madd_epi16(drg, drg);
+					__m128i pb = _mm_loadl_epi64((const __m128i*)(gSpecPalB + ii));
+					__m128i db = _mm_sub_epi16(vb, pb);
+					__m128i sqb = _mm_mullo_epi16(db, db);
+					__m128i b32 = _mm_unpacklo_epi16(sqb, zero);
+					__m128i dist = _mm_add_epi32(sum, b32);
+					__m128i idx = _mm_loadu_si128((const __m128i*)(gSpecPalIdx + ii));
+					__m128i key = _mm_or_si128(_mm_slli_epi32(dist, 8), idx);
+					__m128i m = _mm_cmplt_epi32(key, minv);
+					minv = _mm_or_si128(_mm_and_si128(m, key), _mm_andnot_si128(m, minv));
+				}
+			}
+			if (i > start)
+			{
+				int tmp[4];
+				_mm_storeu_si128((__m128i*)tmp, minv);
+				for (int k = 0; k < 4; k++)
+					if (tmp[k] < bestkey) bestkey = tmp[k];
+			}
+			start = i;
+		}
+#endif
+		for (i = start; i < end; i++)
+		{
+			int dr = r - gSpecPalR[i];
+			int dg = g - gSpecPalG[i];
+			int db = b - gSpecPalB[i];
+			int dist = dr * dr + dg * dg + db * db;
+			/* key = (dist << 8) | index keeps lowest-index tie-break */
+			int key = (dist << 8) | i;
+			if (key < bestkey)
+			{
+				bestkey = key;
 			}
 		}
-		return best; // gSpeccyPalette[best] | 0xff000000;
+		return bestkey & 255;
 	}
 
 	virtual int estimate_rgb(int c)
@@ -117,25 +183,22 @@ public:
 
 	static int pick_from_2_speccy_cols(int c, int col1, int col2)
 	{
+		ensure_spec_pal_tables();
 		int r = (c >> 16) & 0xff;
 		int g = (c >> 8) & 0xff;
 		int b = (c >> 0) & 0xff;
 
-		int s_b = (gSpeccyPalette[col1] >> 0) & 0xff;
-		int s_g = (gSpeccyPalette[col1] >> 8) & 0xff;
-		int s_r = (gSpeccyPalette[col1] >> 16) & 0xff;
+		int s_r = gSpecPalR[col1];
+		int s_g = gSpecPalG[col1];
+		int s_b = gSpecPalB[col1];
+		int dr = r - s_r, dg = g - s_g, db = b - s_b;
+		int dist1 = dr * dr + dg * dg + db * db;
 
-		int dist1 = (r - s_r) * (r - s_r) +
-			(g - s_g) * (g - s_g) +
-			(b - s_b) * (b - s_b);
-
-		s_b = (gSpeccyPalette[col2] >> 0) & 0xff;
-		s_g = (gSpeccyPalette[col2] >> 8) & 0xff;
-		s_r = (gSpeccyPalette[col2] >> 16) & 0xff;
-
-		int dist2 = (r - s_r) * (r - s_r) +
-			(g - s_g) * (g - s_g) +
-			(b - s_b) * (b - s_b);
+		s_r = gSpecPalR[col2];
+		s_g = gSpecPalG[col2];
+		s_b = gSpecPalB[col2];
+		dr = r - s_r; dg = g - s_g; db = b - s_b;
+		int dist2 = dr * dr + dg * dg + db * db;
 
 		if (dist1 < dist2)
 			return col1;
@@ -178,7 +241,8 @@ public:
 			for (j = 0; j < 8; j++)
 			{
 				int loc = (y * cellht + i) * gDevice->mXRes + x * 8 + j;
-				int r = rgb_to_speccy_pal(gBitmapProc[loc], brights, 8);
+				int idx = gBitmapSpec[loc];
+				int r = (idx >= brights && idx < brights + 8) ? idx : rgb_to_speccy_pal(gBitmapProc[loc], brights, 8);
 				gBitmapSpec[loc] = r;
 				counts[r]++;
 			}

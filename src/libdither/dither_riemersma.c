@@ -141,6 +141,109 @@ MODULE_API char* create_curve(RiemersmaCurve* curve, int width, int height, int*
     return axiom;
 }
 
+/* The address traversal of the space-filling curve depends only on the
+ * curve definition and the image dimensions, not on pixel values. A video
+ * reuses the same curve for every frame, so build the in-bounds address
+ * sequence once and replay it. */
+typedef struct RiemersmaAddrCache {
+    int valid;
+    int width, height;
+    int base, add_adjust, exp_adjust, rule_count, adjust;
+    int orientation[2];
+    char* axiom;
+    char* keys;
+    char** rules;
+    int* addrs;
+    size_t count;
+    size_t cap;
+} RiemersmaAddrCache;
+
+static RiemersmaAddrCache g_riem_cache = {0};
+
+static void riem_cache_clear(RiemersmaAddrCache* c) {
+    free(c->axiom);
+    free(c->keys);
+    if (c->rules) {
+        for (int i = 0; i < c->rule_count; i++) free(c->rules[i]);
+        free(c->rules);
+    }
+    free(c->addrs);
+    memset(c, 0, sizeof(*c));
+}
+
+static int riem_cache_matches(const RiemersmaAddrCache* c, const RiemersmaCurve* rcurve,
+    int width, int height) {
+    if (!c->valid || c->width != width || c->height != height) return 0;
+    if (c->base != rcurve->base || c->add_adjust != rcurve->add_adjust ||
+        c->exp_adjust != rcurve->exp_adjust || c->rule_count != rcurve->rule_count ||
+        c->adjust != rcurve->adjust) return 0;
+    if (c->orientation[0] != rcurve->orientation[0] ||
+        c->orientation[1] != rcurve->orientation[1]) return 0;
+    if (strcmp(c->axiom, rcurve->axiom) != 0) return 0;
+    if (memcmp(c->keys, rcurve->keys, (size_t)rcurve->rule_count) != 0) return 0;
+    for (int i = 0; i < rcurve->rule_count; i++) {
+        if (strcmp(c->rules[i], rcurve->rules[i]) != 0) return 0;
+    }
+    return 1;
+}
+
+static void riem_cache_build(RiemersmaAddrCache* c, const RiemersmaCurve* rcurve,
+    const DitherImage* img) {
+    riem_cache_clear(c);
+    c->width = img->width;
+    c->height = img->height;
+    c->base = rcurve->base;
+    c->add_adjust = rcurve->add_adjust;
+    c->exp_adjust = rcurve->exp_adjust;
+    c->rule_count = rcurve->rule_count;
+    c->adjust = rcurve->adjust;
+    c->orientation[0] = rcurve->orientation[0];
+    c->orientation[1] = rcurve->orientation[1];
+    c->axiom = (char*)malloc(strlen(rcurve->axiom) + 1);
+    strcpy(c->axiom, rcurve->axiom);
+    c->keys = (char*)malloc((size_t)rcurve->rule_count);
+    memcpy(c->keys, rcurve->keys, (size_t)rcurve->rule_count);
+    c->rules = (char**)calloc((size_t)rcurve->rule_count, sizeof(char*));
+    for (int i = 0; i < rcurve->rule_count; i++) {
+        c->rules[i] = (char*)malloc(strlen(rcurve->rules[i]) + 1);
+        strcpy(c->rules[i], rcurve->rules[i]);
+    }
+
+    int curve_dim;
+    char* curve = create_curve((RiemersmaCurve*)rcurve, img->width, img->height, &curve_dim);
+    if (!curve) { c->valid = 1; return; }
+    float xc = (rcurve->adjust == 1 || rcurve->adjust == 2)? 0.5f : 0;
+    float yc = (rcurve->adjust == 1 || rcurve->adjust == 3)? 0.5f : 0;
+    int x = (int)((float)curve_dim * xc);
+    int y = (int)((float)curve_dim * yc);
+    int rx = rcurve->orientation[0];
+    int ry = rcurve->orientation[1];
+    size_t lc = strlen(curve);
+    c->cap = (size_t)img->width * (size_t)img->height + 64;
+    c->addrs = (int*)malloc(c->cap * sizeof(int));
+    c->count = 0;
+    for (size_t j = 0; j < lc; j++) {
+        char ch = curve[j];
+        if (ch == 'F') {
+            x += rx;
+            y += ry;
+            if (x >= 0 && y >= 0 && x < img->width && y < img->height) {
+                if (c->count == c->cap) {
+                    c->cap *= 2;
+                    c->addrs = (int*)realloc(c->addrs, c->cap * sizeof(int));
+                }
+                c->addrs[c->count++] = y * img->width + x;
+            }
+        } else if (ch == '+') {
+            int dx = ry; ry = -rx; rx = dx;
+        } else if (ch == '-') {
+            int dx = -ry; ry = rx; rx = dx;
+        }
+    }
+    free(curve);
+    c->valid = 1;
+}
+
 void riemersma_dither(const DitherImage* img, RiemersmaCurve* rcurve, bool use_riemersma, uint8_t* out) {
     /* Riemersma dither. Uses a space filling curve to distribute the dithering error.
      * parameter use_riemersma: when true, uses a slightly modified version of the Riemersma calculations which may
@@ -148,9 +251,10 @@ void riemersma_dither(const DitherImage* img, RiemersmaCurve* rcurve, bool use_r
      */
     int max = 16;
     int err_len = use_riemersma? 16 : 8;
-    Queue* q_err = Queue_new((size_t)err_len);
+    double q_err[16];
+    memset(q_err, 0, sizeof(q_err));
     // set up weights
-    double* weights = calloc((size_t)err_len, sizeof(double));
+    double weights[16];
     if(use_riemersma) {  // original riemersma algorithm
         double m = exp(log((float)max) / (float)(err_len - 1));
         double v = 1.0;
@@ -168,59 +272,37 @@ void riemersma_dither(const DitherImage* img, RiemersmaCurve* rcurve, bool use_r
         for(int i = 0; i < err_len; i++)
             weights[i] /= weights_sum;
     }
-    // generate curve
-    int curve_dim;
-    char* curve = create_curve(rcurve, img->width, img->height, &curve_dim);
-    char* c = curve;
-    // position - some curves must be centered in relation to the image
-    float xc = (rcurve->adjust == 1 || rcurve->adjust == 2)? 0.5f : 0;
-    float yc = (rcurve->adjust == 1 || rcurve->adjust == 3)? 0.5f : 0;
-    int x = (int)((float)curve_dim * xc);
-    int y = (int)((float)curve_dim * yc);
-    // orientation
-    int rx = rcurve->orientation[0];
-    int ry = rcurve->orientation[1];
-    // draw curve and dither
-    size_t lc = strlen(curve);
-    for(size_t j = 0; j < lc; j++) {
-        if (*c == 'F') {
-            x += rx;
-            y += ry;
-            if (x >= 0 && y >= 0 && x < img->width && y < img->height) {
-                size_t addr = (size_t)(y * img->width + x);
+    if (!riem_cache_matches(&g_riem_cache, rcurve, img->width, img->height))
+        riem_cache_build(&g_riem_cache, rcurve, img);
 
-                double err = 0.0;
-                for(int i = 0; i < err_len; i++) {
-                    err += q_err->queue[i] * (double)weights[i];
-                }
-                Queue_rotate(q_err);
-
-                if (img->transparency[addr] != 0) {
-                    double p = img->buffer[addr];
-                    if (use_riemersma) {  // original riemersma algorithm
-                        if (p + err / max > 0.5) {
-                            out[addr] = 0xff;
-                            q_err->queue[err_len - 1] = p - 1.0;
-                        } else
-                            q_err->queue[err_len - 1] = p;
-                    } else {  // modified riemersma algorithm
-                        if (err + p > 0.5) {
-                            out[addr] = 0xff;
-                            q_err->queue[err_len - 1] = err + p - 1.0;
-                        } else
-                            q_err->queue[err_len - 1] = err + p;
-                    }
-                } else
-                    out[addr] = 128;
-            }
-        } else if (*c == '+') {
-            int dx = ry; ry = -rx; rx = dx;
-        } else if (*c == '-') {
-            int dx = -ry; ry = rx; rx = dx;
+    const int* addrs = g_riem_cache.addrs;
+    size_t count = g_riem_cache.count;
+    for (size_t k = 0; k < count; k++) {
+        size_t addr = (size_t)addrs[k];
+        double err = 0.0;
+        for(int i = 0; i < err_len; i++) {
+            err += q_err[i] * weights[i];
         }
-        c++;
+        for (int i = 1; i < err_len; i++)
+            q_err[i - 1] = q_err[i];
+        q_err[err_len - 1] = 0.0;
+
+        if (img->transparency[addr] != 0) {
+            double p = img->buffer[addr];
+            if (use_riemersma) {  // original riemersma algorithm
+                if (p + err / max > 0.5) {
+                    out[addr] = 0xff;
+                    q_err[err_len - 1] = p - 1.0;
+                } else
+                    q_err[err_len - 1] = p;
+            } else {  // modified riemersma algorithm
+                if (err + p > 0.5) {
+                    out[addr] = 0xff;
+                    q_err[err_len - 1] = err + p - 1.0;
+                } else
+                    q_err[err_len - 1] = err + p;
+            }
+        } else
+            out[addr] = 128;
     }
-    free(weights);
-    free(curve);
-    Queue_delete(q_err);
 }

@@ -16,6 +16,7 @@ public:
 	int *mOut;
 	float *mWork;
 	int mWorkN;
+	LDJitterCache mJitter;
 
 	virtual char *getname() { return "ErrorDiffusionDither"; }
 
@@ -138,10 +139,10 @@ public:
 		if (mModel < 0 || mModel >= LD_ERRDIFF_COUNT) mModel = 0;
 
 		memcpy(mWork, gBitmapProcFloat, sizeof(float) * n * 3);
-		LD_JitterFloat(mWork, n, mSigma, (unsigned int)mSeed);
+		LD_JitterFloat(mWork, n, mSigma, (unsigned int)mSeed, mJitter);
 		bool mirror = (mDirection == 1 || mDirection == 3);
 		bool serpentine = (mDirection >= 2);
-		LD_FillColorImage(mImg, mWork, w, mirror);
+		LD_FillColorImage(mImg, mWork, w, mirror, true);
 		LD_EnsurePalette(mPal, mPalDev, 64, mPalCount, mPalMode, gDevice, mCompare);
 
 		ErrorDiffusionMatrix *m = LD_ERRDIFF[mModel].fn();

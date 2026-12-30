@@ -1,6 +1,11 @@
 #define MODULE_API_EXPORTS
 #include <stdio.h>
+#include <string.h>
 #include <math.h>
+#if defined(_M_X64) || defined(_M_IX86) || defined(__SSE2__) || defined(__x86_64__) || defined(__i386__)
+#define LD_SSE2_DOUBLE_SEARCH 1
+#include <emmintrin.h>
+#endif
 #include "libdither.h"
 #include "color_cachedpalette.h"
 #include "color_models.h"
@@ -38,6 +43,67 @@ struct ColorExtremes {
 };
 typedef struct ColorExtremes ColorExtremes;
 
+/*
+ * Flat open-addressing lookup cache.
+ * The old uthash implementation malloc'ed one node per unique source color
+ * and freed every node at the end of each frame. The generation-tagged flat
+ * table keeps the same key -> first-match-index semantics (including the
+ * reduced-precision key when shifts are enabled) without per-entry
+ * allocation; clearing is O(1) and memory stays bounded by the largest
+ * working set seen.
+ */
+typedef struct PaletteCacheSlot {
+    uint32_t key;
+    uint32_t gen;
+    uint32_t index;
+} PaletteCacheSlot;
+
+struct PaletteFlatCache {
+    PaletteCacheSlot* slots;
+    uint32_t cap;    /* power of two */
+    uint32_t gen;    /* current generation, never 0 */
+    uint32_t count;  /* entries in current generation */
+};
+
+#define PAL_CACHE_INITIAL_CAP 65536u
+
+static inline uint32_t palette_cache_hash(uint32_t key, uint32_t mask) {
+    uint32_t h = key * 2654435761u;
+    h ^= h >> 16;
+    return h & mask;
+}
+
+static void palette_cache_grow(PaletteFlatCache* c) {
+    uint32_t new_cap = c->cap * 2u;
+    PaletteCacheSlot* ns = (PaletteCacheSlot*)calloc(new_cap, sizeof(PaletteCacheSlot));
+    if (!ns) return; /* keep old table; load factor will just be higher */
+    uint32_t mask = new_cap - 1u;
+    for (uint32_t i = 0; i < c->cap; i++) {
+        PaletteCacheSlot* s = &c->slots[i];
+        if (s->gen != c->gen) continue;
+        uint32_t pos = palette_cache_hash(s->key, mask);
+        while (ns[pos].gen == c->gen) pos = (pos + 1u) & mask;
+        ns[pos].key = s->key;
+        ns[pos].gen = c->gen;
+        ns[pos].index = s->index;
+    }
+    free(c->slots);
+    c->slots = ns;
+    c->cap = new_cap;
+}
+
+static void palette_cache_ensure(CachedPalette* self) {
+    if (self->cache) return;
+    PaletteFlatCache* c = (PaletteFlatCache*)calloc(1, sizeof(PaletteFlatCache));
+    if (!c) return;
+    c->slots = (PaletteCacheSlot*)calloc(PAL_CACHE_INITIAL_CAP, sizeof(PaletteCacheSlot));
+    if (!c->slots) { free(c); return; }
+    c->cap = PAL_CACHE_INITIAL_CAP;
+    c->gen = 1;
+    c->count = 0;
+    self->cache = c;
+}
+
 inline static long key_from_rgb(double r, double g, double b) {
     /* returns a 'long' key composed of floating point r,g,b values; used for hashing */
     long rr = ((long)(r * 255.0) << 16) & 0x00ff0000;
@@ -61,7 +127,7 @@ MODULE_API CachedPalette* CachedPalette_new(void) {
     self->target_palette = NULL;
     self->tetrapal = NULL;
     self->mode = LINEAR;
-    self->hash = NULL;
+    self->cache = NULL;
     self->r_shift = 0;
     self->g_shift = 0;
     self->b_shift = 0;
@@ -87,11 +153,48 @@ MODULE_API void CachedPalette_set_shift(CachedPalette* self, uint8_t r_shift, ui
     self->reduce = r_shift !=0 || g_shift !=0 || b_shift !=0;
 }
 
+static void free_srgb_planes(CachedPalette* self) {
+    free(self->srgb_r);
+    free(self->srgb_g);
+    free(self->srgb_b);
+    self->srgb_r = NULL;
+    self->srgb_g = NULL;
+    self->srgb_b = NULL;
+    self->srgb_n = 0;
+}
+
+static void build_srgb_planes(CachedPalette* self) {
+    free_srgb_planes(self);
+    if (self->mode != SRGB || self->lookup_palette == NULL)
+        return;
+    size_t n = self->lookup_palette->size;
+    if (n == 0)
+        return;
+    double* r = (double*)malloc(n * sizeof(double));
+    double* g = (double*)malloc(n * sizeof(double));
+    double* b = (double*)malloc(n * sizeof(double));
+    if (r == NULL || g == NULL || b == NULL) {
+        free(r); free(g); free(b);
+        return;
+    }
+    const double* buf = self->lookup_palette->buffer;
+    for (size_t i = 0; i < n; i++) {
+        r[i] = buf[i * 3 + 0];
+        g[i] = buf[i * 3 + 1];
+        b[i] = buf[i * 3 + 2];
+    }
+    self->srgb_r = r;
+    self->srgb_g = g;
+    self->srgb_b = b;
+    self->srgb_n = n;
+}
+
 MODULE_API void CachedPalette_update_cache(CachedPalette* self, enum ColorComparisonMode mode,
                                            const FloatColor* lab_illuminant) {
     /* updates the lookup cache when the color comparison mode changes */
     FloatPalette_free(self->lookup_palette);
     CachedPalette_free_cache(self);
+    free_srgb_planes(self);
     if (self->tetrapal != NULL) {
         tetrapal_free(self->tetrapal);
         self->tetrapal = NULL;
@@ -103,6 +206,7 @@ MODULE_API void CachedPalette_update_cache(CachedPalette* self, enum ColorCompar
     }
     self->mode = mode;
     create_lookup_palette(self);
+    build_srgb_planes(self);
     if (mode == TETRAPAL) {
         float* floatpal = (float*)calloc(self->lookup_palette->size * 3, sizeof(float));
         for (size_t i = 0; i < self->lookup_palette->size; i++) {
@@ -232,6 +336,21 @@ static size_t find_closest_color(const CachedPalette* palette, const FloatColor*
                 index = i;
             }
         }
+    } else if (palette->mode == SRGB) {
+        /* Euclidean distance: comparing squared values picks the same
+           argmin as sqrt() without the per-palette-entry sqrt call. */
+        const double* pb = palette->lookup_palette->buffer;
+        double cr = fc.r, cg = fc.g, cb = fc.b;
+        for (i = 0; i < palette->lookup_palette->size; i++) {
+            double dr = pb[i * 3 + 0] - cr;
+            double dg = pb[i * 3 + 1] - cg;
+            double db = pb[i * 3 + 2] - cb;
+            double delta = dr * dr + dg * dg + db * db;
+            if (delta < lowest) {
+                lowest = delta;
+                index = i;
+            }
+        }
     } else {
         for (i = 0; i < palette->lookup_palette->size; i++) {
             double delta = fabs((*functionPtr)(FloatPalette_get(palette->lookup_palette, i), &fc));
@@ -248,27 +367,111 @@ size_t CachedPalette_find_closest_color(CachedPalette* self, const FloatColor *c
     /* color lookup with caching */
     /* c is a linear float color with an error */
     /* self->palette is a palette in lab color */
-    long key;
+    uint32_t key;
     if (self->reduce) { // reduce source color's depth for less caching (sacrifice accuracy for speed)
-        ByteColor bc;
-        bc.r = ((uint8_t)(c->r * 255.0) >> self->r_shift);
-        bc.g = ((uint8_t)(c->g * 255.0) >> self->g_shift);
-        bc.b = ((uint8_t)(c->b * 255.0) >> self->b_shift);
-        key = key_from_srgb(&bc);
+        uint32_t kr = ((uint8_t)(c->r * 255.0) >> self->r_shift);
+        uint32_t kg = ((uint8_t)(c->g * 255.0) >> self->g_shift);
+        uint32_t kb = ((uint8_t)(c->b * 255.0) >> self->b_shift);
+        key = (kr << 16) | (kg << 8) | kb;
     } else {
-        key = key_from_rgb(c->r, c->g, c->b);
+        key = (uint32_t)key_from_rgb(c->r, c->g, c->b);
     }
-    PaletteHashEntry* hash_item;
-    HASH_FIND(hh1, self->hash, &key, sizeof(long), hash_item);
-    if (hash_item == NULL) { // not in cache
-        size_t index = find_closest_color(self, c);
-        hash_item = malloc(sizeof *hash_item);
-        hash_item->key = key;
-        hash_item->index = index;
-        HASH_ADD(hh1, self->hash, key, sizeof(long), hash_item);
+    palette_cache_ensure(self);
+    PaletteFlatCache* cache = self->cache;
+    if (cache) {
+        uint32_t mask = cache->cap - 1u;
+        uint32_t pos = palette_cache_hash(key, mask);
+        for (;;) {
+            PaletteCacheSlot* s = &cache->slots[pos];
+            if (s->gen != cache->gen) break;
+            if (s->key == key) return (size_t)s->index;
+            pos = (pos + 1u) & mask;
+        }
+        size_t index;
+        if (self->mode == SRGB) {
+            /* hot path: Euclidean distance in sRGB space, squared to avoid sqrt */
+            double cr = c->r, cg = c->g, cb = c->b;
+            double lowest = DBL_MAX;
+            size_t bi = 0;
+            size_t pn = self->srgb_n;
+            const double* pr = self->srgb_r;
+            const double* pg = self->srgb_g;
+            const double* pb = self->srgb_b;
+            if (pr == NULL || pg == NULL || pb == NULL) {
+                const double* buf = self->lookup_palette->buffer;
+                pn = self->lookup_palette->size;
+                for (size_t i = 0; i < pn; i++) {
+                    double dr = buf[i * 3 + 0] - cr;
+                    double dg = buf[i * 3 + 1] - cg;
+                    double db = buf[i * 3 + 2] - cb;
+                    double delta = dr * dr + dg * dg + db * db;
+                    if (delta < lowest) {
+                        lowest = delta;
+                        bi = i;
+                    }
+                }
+            } else {
+                size_t i = 0;
+#ifdef LD_SSE2_DOUBLE_SEARCH
+                __m128d vcr = _mm_set1_pd(cr);
+                __m128d vcg = _mm_set1_pd(cg);
+                __m128d vcb = _mm_set1_pd(cb);
+                for (; i + 2 <= pn; i += 2) {
+                    __m128d dr = _mm_sub_pd(_mm_loadu_pd(pr + i), vcr);
+                    __m128d dg = _mm_sub_pd(_mm_loadu_pd(pg + i), vcg);
+                    __m128d db = _mm_sub_pd(_mm_loadu_pd(pb + i), vcb);
+                    __m128d s = _mm_add_pd(_mm_mul_pd(dr, dr), _mm_mul_pd(dg, dg));
+                    __m128d delta = _mm_add_pd(s, _mm_mul_pd(db, db));
+                    double d[2];
+                    _mm_storeu_pd(d, delta);
+                    if (d[0] < lowest) {
+                        lowest = d[0];
+                        bi = i;
+                    }
+                    if (d[1] < lowest) {
+                        lowest = d[1];
+                        bi = i + 1;
+                    }
+                }
+#endif
+                for (; i < pn; i++) {
+                    double dr = pr[i] - cr;
+                    double dg = pg[i] - cg;
+                    double db = pb[i] - cb;
+                    double delta = dr * dr + dg * dg + db * db;
+                    if (delta < lowest) {
+                        lowest = delta;
+                        bi = i;
+                    }
+                }
+            }
+            index = bi;
+        } else {
+            index = find_closest_color(self, c);
+        }
+        if (cache->count * 5u >= cache->cap * 3u) { /* load > 0.6: grow */
+            uint32_t old_cap = cache->cap;
+            palette_cache_grow(cache);
+            mask = cache->cap - 1u;
+            if (cache->cap != old_cap) {
+                pos = palette_cache_hash(key, mask);
+                for (;;) {
+                    PaletteCacheSlot* s = &cache->slots[pos];
+                    if (s->gen != cache->gen) break;
+                    pos = (pos + 1u) & mask;
+                }
+            }
+        }
+        {
+            PaletteCacheSlot* s = &cache->slots[pos];
+            s->key = key;
+            s->gen = cache->gen;
+            s->index = (uint32_t)index;
+            cache->count++;
+        }
         return index;
     }
-    return hash_item->index;
+    return find_closest_color(self, c);
 }
 
 MODULE_API void CachedPalette_free(CachedPalette* self) {
@@ -276,7 +479,13 @@ MODULE_API void CachedPalette_free(CachedPalette* self) {
     if (self) {
         FloatPalette_free(self->lookup_palette);
         BytePalette_free(self->target_palette);
+        free_srgb_planes(self);
         CachedPalette_free_cache(self);
+        if (self->cache) {
+            free(self->cache->slots);
+            free(self->cache);
+            self->cache = NULL;
+        }
         if (self->tetrapal != NULL)
             tetrapal_free(self->tetrapal);
         free(self);
@@ -285,15 +494,16 @@ MODULE_API void CachedPalette_free(CachedPalette* self) {
 }
 
 MODULE_API void CachedPalette_free_cache(CachedPalette* self) {
-    /* frees the cache, which is built during lookups, only */
-    if (self->hash != NULL) {
-        PaletteHashEntry *hash_item, *tmp;
-        HASH_ITER(hh1, self->hash, hash_item, tmp) {
-            HASH_DELETE(hh1, self->hash, hash_item);  /* delete; users advances to next */
-            free(hash_item);
+    /* clears the lookup cache; allocation is reused via generation tags */
+    if (self && self->cache) {
+        PaletteFlatCache* c = self->cache;
+        c->gen++;
+        if (c->gen == 0) {
+            memset(c->slots, 0, (size_t)c->cap * sizeof(PaletteCacheSlot));
+            c->gen = 1;
         }
+        c->count = 0;
     }
-    self->hash = NULL;
 }
 
 MODULE_API void CachedPalette_from_BytePalette(CachedPalette* self, const BytePalette* pal) {

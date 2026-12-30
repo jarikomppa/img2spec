@@ -174,30 +174,40 @@ MODULE_API void ordered_dither_color(const ColorImage* image, CachedPalette* loo
     int matrix_size = matrix->width * matrix->height;
     double* dmatrix = (double*)calloc((size_t)matrix_size, sizeof(double));
     for(int i = 0; i < matrix_size; i++) {
-        dmatrix[i] = ((double)matrix->buffer[i] / matrix->divisor - 0.5) + (0.5 / matrix->divisor);
+        double e = ((double)matrix->buffer[i] / matrix->divisor - 0.5) + (0.5 / matrix->divisor);
+        /* the matrix entry is constant per cell: do the sRGB->linear pow once */
+        dmatrix[i] = e <= 0.04045 ? (e / 12.02) : pow(((e + 0.055) / 1.055), 2.4);
     }
-    FloatColor fc;
+    double div255[256];
+    for (int i = 0; i < 256; i++) div255[i] = (double)i / 255.0;
+    const int mw = matrix->width;
+    const int mh = matrix->height;
+    const ByteColor* srgb = image->b_srgb;
+    size_t addr = 0;
     for(int y = 0; y < image->height; y++) {
+        const double* drow = dmatrix + (y % mh) * mw;
+        int mx = 0;
         for (int x = 0; x < image->width; x++) {
-            int mh = y % matrix->height;
-            int mw = x % matrix->width;
-            size_t addr = (size_t)(y * image->width + x);
-            ByteColor bc;
-            ColorImage_get_srgb(image, addr, &bc);
+            ByteColor bc = srgb[addr];
             if (bc.a != 0) {  // dither all not fully transparent pixels
-                FloatColor_from_ByteColor(&fc, &bc);
-                FloatColor_sub_float(&fc, 0.022);  // slightly darken the picture
-
-                double error = dmatrix[mh * matrix->width + mw];
-                error = error <= 0.04045 ? (error / 12.02) : pow(((error + 0.055) / 1.055), 2.4);
-
-                FloatColor_add_float(&fc, error);
-                FloatColor_clamp(&fc);
+                FloatColor fc;
+                fc.r = div255[bc.r] - 0.022;  // slightly darken the picture
+                fc.g = div255[bc.g] - 0.022;
+                fc.b = div255[bc.b] - 0.022;
+                double error = drow[mx];
+                fc.r += error;
+                fc.g += error;
+                fc.b += error;
+                if (fc.r > 1.0) fc.r = 1.0; else if (fc.r < 0.0) fc.r = 0.0;
+                if (fc.g > 1.0) fc.g = 1.0; else if (fc.g < 0.0) fc.g = 0.0;
+                if (fc.b > 1.0) fc.b = 1.0; else if (fc.b < 0.0) fc.b = 0.0;
                 size_t index = CachedPalette_find_closest_color(lookup_pal, &fc);
                 out[addr] = (int) index;
             } else {
                 out[addr] = -1;  // transparent
             }
+            addr++;
+            if (++mx == mw) mx = 0;
         }
     }
     free(dmatrix);

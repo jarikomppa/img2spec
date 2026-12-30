@@ -117,69 +117,146 @@ public:
 		}
 		float * buf = mBuf;
 		memcpy(buf, gBitmapProcFloat, gDevice->mYRes * gDevice->mXRes * 3 * sizeof(float));
-		
+
+		// Precompute the kernel mask (the sqrt test only depends on the kernel
+		// coordinates, not on the pixel). Areas beyond the fixed table use the
+		// original per-tap helper.
+		bool mask[64][64];
+		bool haveMask = (mAreaX > 0 && mAreaY > 0 && mAreaX <= 64 && mAreaY <= 64);
+		if (haveMask)
+		{
+			int halfX = mAreaX / 2;
+			int halfY = mAreaY / 2;
+			int lim = (mAreaX + mAreaY) / 4;
+			for (int x = 0; x < mAreaX; x++)
+			{
+				for (int y = 0; y < mAreaY; y++)
+				{
+					bool ok = true;
+					if (mRounded)
+					{
+						int x2 = x - halfX;
+						int y2 = y - halfY;
+						if (sqrt((float)x2 * x2 + y2 * y2) > lim) ok = false;
+					}
+					mask[x][y] = ok;
+				}
+			}
+		}
+
+		int W = gDevice->mXRes;
+		int H = gDevice->mYRes;
+		int halfX = mAreaX / 2;
+		int halfY = mAreaY / 2;
+		float strength = mV;
+		bool enB = mB_en, enG = mG_en, enR = mR_en;
+
 		if (mMin)
 		{
-			for (i = 0; i < gDevice->mYRes; i++)
+			for (i = 0; i < H; i++)
 			{
-				for (j = 0; j < gDevice->mXRes; j++)
+				for (j = 0; j < W; j++)
 				{
-					int x, y;
 					float rmin = 1;
 					float gmin = 1;
 					float bmin = 1;
-					for (x = 0; x < mAreaX; x++)
+					float * dst = gBitmapProcFloat + (i * W + j) * 3;
+					int colBase = j - halfX;
+					int rowBase = i - halfY;
+					int xlo = halfX + 1 - j; if (xlo < 0) xlo = 0;
+					int xhi = W - 1 - j + halfX; if (xhi > mAreaX - 1) xhi = mAreaX - 1;
+					int ylo = halfY + 1 - i; if (ylo < 0) ylo = 0;
+					int yhi = H - 1 - i + halfY; if (yhi > mAreaY - 1) yhi = mAreaY - 1;
+					for (int x = 0; x < mAreaX; x++)
 					{
-						for (y = 0; y < mAreaY; y++)
+						if (haveMask && x >= xlo && x <= xhi)
 						{
-							if (areahit(i, j, x, y))
+							for (int y = ylo; y <= yhi; y++)
 							{
-								int ofs = ((i + y - mAreaY / 2) * gDevice->mXRes + j + x - mAreaX / 2) * 3;
-								assert(ofs >= 0 && ofs + 2 <= gDevice->mYRes * gDevice->mXRes * 3);
-								float b = buf[ofs + 0];
-								float g = buf[ofs + 1];
-								float r = buf[ofs + 2];
+								if (!mask[x][y]) continue;
+								const float * src = buf + ((rowBase + y) * W + (colBase + x)) * 3;
+								float b = src[0];
+								float g = src[1];
+								float r = src[2];
 								if (b < bmin) bmin = b;
 								if (g < gmin) gmin = g;
 								if (r < rmin) rmin = r;
 							}
 						}
-						if (mB_en) gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 0] += (bmin - gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 0]) * mV;
-						if (mG_en) gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 1] += (gmin - gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 1]) * mV;
-						if (mR_en) gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 2] += (rmin - gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 2]) * mV;
+						else if (!haveMask)
+						{
+							for (int y = 0; y < mAreaY; y++)
+							{
+								if (areahit(i, j, x, y))
+								{
+									int ofs = ((i + y - halfY) * W + j + x - halfX) * 3;
+									float b = buf[ofs + 0];
+									float g = buf[ofs + 1];
+									float r = buf[ofs + 2];
+									if (b < bmin) bmin = b;
+									if (g < gmin) gmin = g;
+									if (r < rmin) rmin = r;
+								}
+							}
+						}
+						if (enB) dst[0] += (bmin - dst[0]) * strength;
+						if (enG) dst[1] += (gmin - dst[1]) * strength;
+						if (enR) dst[2] += (rmin - dst[2]) * strength;
 					}
 				}
 			}
 		}
 		else
 		{
-			for (i = 0; i < gDevice->mYRes; i++)
+			for (i = 0; i < H; i++)
 			{
-				for (j = 0; j < gDevice->mXRes; j++)
+				for (j = 0; j < W; j++)
 				{
-					int x, y;
 					float rmax = 0;
 					float gmax = 0;
 					float bmax = 0;
-					for (x = 0; x < mAreaX; x++)
+					float * dst = gBitmapProcFloat + (i * W + j) * 3;
+					int colBase = j - halfX;
+					int rowBase = i - halfY;
+					int xlo = halfX + 1 - j; if (xlo < 0) xlo = 0;
+					int xhi = W - 1 - j + halfX; if (xhi > mAreaX - 1) xhi = mAreaX - 1;
+					int ylo = halfY + 1 - i; if (ylo < 0) ylo = 0;
+					int yhi = H - 1 - i + halfY; if (yhi > mAreaY - 1) yhi = mAreaY - 1;
+					for (int x = 0; x < mAreaX; x++)
 					{
-						for (y = 0; y < mAreaY; y++)
+						if (haveMask && x >= xlo && x <= xhi)
 						{
-							if (areahit(i, j, x, y))
+							for (int y = ylo; y <= yhi; y++)
 							{
-								int ofs = ((i + y - mAreaY / 2) * gDevice->mXRes + j + x - mAreaX / 2) * 3;
-								assert(ofs >= 0 && ofs + 2 <= gDevice->mYRes * gDevice->mXRes * 3);
-								float b = buf[ofs + 0];
-								float g = buf[ofs + 1];
-								float r = buf[ofs + 2];
+								if (!mask[x][y]) continue;
+								const float * src = buf + ((rowBase + y) * W + (colBase + x)) * 3;
+								float b = src[0];
+								float g = src[1];
+								float r = src[2];
 								if (b > bmax) bmax = b;
 								if (g > gmax) gmax = g;
 								if (r > rmax) rmax = r;
 							}
 						}
-						if (mB_en) gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 0] += (bmax - gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 0]) * mV;
-						if (mG_en) gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 1] += (gmax - gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 1]) * mV;
-						if (mR_en) gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 2] += (rmax - gBitmapProcFloat[(i * gDevice->mXRes + j) * 3 + 2]) * mV;
+						else if (!haveMask)
+						{
+							for (int y = 0; y < mAreaY; y++)
+							{
+								if (areahit(i, j, x, y))
+								{
+									int ofs = ((i + y - halfY) * W + j + x - halfX) * 3;
+									float b = buf[ofs + 0];
+									float g = buf[ofs + 1];
+									float r = buf[ofs + 2];
+									if (b > bmax) bmax = b;
+									if (g > gmax) gmax = g;
+									if (r > rmax) rmax = r;
+								}
+							}
+						}
+						if (enB) dst[0] += (bmax - dst[0]) * strength;
+						if (enG) dst[1] += (gmax - dst[1]) * strength;
+						if (enR) dst[2] += (rmax - dst[2]) * strength;
 					}
 				}
 			}

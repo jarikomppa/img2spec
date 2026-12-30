@@ -281,30 +281,96 @@ static int LD_FloatToByte(float v)
 	return b;
 }
 
-static void LD_FillColorImage(ColorImage *img, float *f, int w, bool mirror)
+static const double *LD_Div255Lut()
+{
+	static double lut[256];
+	static bool ready = false;
+	if (!ready)
+	{
+		for (int i = 0; i < 256; i++)
+			lut[i] = (double)i / 255.0;
+		ready = true;
+	}
+	return lut;
+}
+
+static void LD_FillColorImage(ColorImage *img, float *f, int w, bool mirror, bool wantLinear)
 {
 	int n = img->width * img->height;
+	ByteColor *srgb = img->b_srgb;
+	FloatColor *lin = img->b_linear;
+	const double *div255 = wantLinear ? LD_Div255Lut() : 0;
+	if (!mirror)
+	{
+		for (int i = 0; i < n; i++)
+		{
+			uint8_t r = (uint8_t)LD_FloatToByte(f[i * 3 + 2]);
+			uint8_t g = (uint8_t)LD_FloatToByte(f[i * 3 + 1]);
+			uint8_t b = (uint8_t)LD_FloatToByte(f[i * 3 + 0]);
+			srgb[i].r = r; srgb[i].g = g; srgb[i].b = b; srgb[i].a = 255;
+			if (wantLinear)
+			{
+				lin[i].r = div255[r];
+				lin[i].g = div255[g];
+				lin[i].b = div255[b];
+			}
+		}
+		return;
+	}
 	for (int i = 0; i < n; i++)
 	{
-		int s = mirror ? (i / w) * w + (w - 1 - (i % w)) : i;
-		ColorImage_set_rgb(img, (size_t)i,
-			(uint8_t)LD_FloatToByte(f[s * 3 + 2]),
-			(uint8_t)LD_FloatToByte(f[s * 3 + 1]),
-			(uint8_t)LD_FloatToByte(f[s * 3 + 0]), 255);
+		int s = (i / w) * w + (w - 1 - (i % w));
+		uint8_t r = (uint8_t)LD_FloatToByte(f[s * 3 + 2]);
+		uint8_t g = (uint8_t)LD_FloatToByte(f[s * 3 + 1]);
+		uint8_t b = (uint8_t)LD_FloatToByte(f[s * 3 + 0]);
+		srgb[i].r = r; srgb[i].g = g; srgb[i].b = b; srgb[i].a = 255;
+		if (wantLinear)
+		{
+			lin[i].r = div255[r];
+			lin[i].g = div255[g];
+			lin[i].b = div255[b];
+		}
 	}
+}
+
+static const double *LD_GammaLut()
+{
+	static double lut[256];
+	static bool ready = false;
+	if (!ready)
+	{
+		for (int i = 0; i < 256; i++)
+			lut[i] = gamma_decode(i / 255.0);
+		ready = true;
+	}
+	return lut;
 }
 
 static void LD_FillLuma(DitherImage *img, float *f, int w, int h, bool correctGamma, bool mirror)
 {
+	const double *lut = correctGamma ? LD_GammaLut() : 0;
+	double *dst = img->buffer;
+	uint8_t *tr = img->transparency;
 	for (int y = 0; y < h; y++)
 		for (int x = 0; x < w; x++)
 		{
 			int sx = mirror ? (w - 1 - x) : x;
 			int i = y * w + sx;
-			DitherImage_set_pixel_rgba(img, x, y,
-				LD_FloatToByte(f[i * 3 + 2]),
-				LD_FloatToByte(f[i * 3 + 1]),
-				LD_FloatToByte(f[i * 3 + 0]), 255, correctGamma);
+			int r = LD_FloatToByte(f[i * 3 + 2]);
+			int g = LD_FloatToByte(f[i * 3 + 1]);
+			int b = LD_FloatToByte(f[i * 3 + 0]);
+			double dr, dg, db;
+			if (correctGamma)
+			{
+				dr = lut[r]; dg = lut[g]; db = lut[b];
+			}
+			else
+			{
+				dr = r / 255.0; dg = g / 255.0; db = b / 255.0;
+			}
+			size_t addr = (size_t)(y * w + x);
+			dst[addr] = dr * 0.299 + dg * 0.586 + db * 0.114;
+			tr[addr] = 255;
 		}
 }
 
@@ -313,33 +379,81 @@ static void LD_FillLuma(DitherImage *img, float *f, int w, int h, bool correctGa
 static void LD_ApplyIndices(float *f, float *orig, int *idx, CachedPalette *pal,
 	int n, int w, bool mirror, float strength, bool rEn, bool gEn, bool bEn)
 {
+	size_t pn = pal->target_palette->size;
+	if (pn > 512) pn = 512;
+	float pr[512], pg[512], pb[512];
+	const ByteColor *bytes = (const ByteColor *)pal->target_palette->buffer;
+	for (size_t k = 0; k < pn; k++)
+	{
+		pr[k] = bytes[k].r / 255.0f;
+		pg[k] = bytes[k].g / 255.0f;
+		pb[k] = bytes[k].b / 255.0f;
+	}
+	if (!mirror)
+	{
+		for (int i = 0; i < n; i++)
+		{
+			size_t k = (size_t)idx[i];
+			float dr = pr[k], dg = pg[k], db = pb[k];
+			if (bEn) f[i * 3 + 0] = orig[i * 3 + 0] + (db - orig[i * 3 + 0]) * strength;
+			if (gEn) f[i * 3 + 1] = orig[i * 3 + 1] + (dg - orig[i * 3 + 1]) * strength;
+			if (rEn) f[i * 3 + 2] = orig[i * 3 + 2] + (dr - orig[i * 3 + 2]) * strength;
+		}
+		return;
+	}
 	for (int i = 0; i < n; i++)
 	{
-		int s = mirror ? (i / w) * w + (w - 1 - (i % w)) : i;
-		ByteColor *bc = BytePalette_get(pal->target_palette, (size_t)idx[i]);
-		float dr = bc->r / 255.0f, dg = bc->g / 255.0f, db = bc->b / 255.0f;
+		int s = (i / w) * w + (w - 1 - (i % w));
+		size_t k = (size_t)idx[i];
+		float dr = pr[k], dg = pg[k], db = pb[k];
 		if (bEn) f[s * 3 + 0] = orig[s * 3 + 0] + (db - orig[s * 3 + 0]) * strength;
 		if (gEn) f[s * 3 + 1] = orig[s * 3 + 1] + (dg - orig[s * 3 + 1]) * strength;
 		if (rEn) f[s * 3 + 2] = orig[s * 3 + 2] + (dr - orig[s * 3 + 2]) * strength;
 	}
 }
 
+// Cached gaussian delta sequence for LD_JitterFloat. The noise depends only
+// on (n, sigma, seed), not on the pixels, so a video can reuse the expensive
+// transcendental results across frames.
+struct LDJitterCache
+{
+	float *deltas;
+	int n;
+	double sigma;
+	unsigned int seed;
+	LDJitterCache() : deltas(0), n(0), sigma(-1.0), seed(0) {}
+	~LDJitterCache() { delete[] deltas; }
+};
+
 // Deterministic gaussian pre-jitter for the COLOR path (upstream color
 // ditherers expose no sigma). stddev ~= sigma * 0.08 in 0..1 units.
-static void LD_JitterFloat(float *f, int n, double sigma, unsigned int seed)
+static void LD_JitterFloat(float *f, int n, double sigma, unsigned int seed, LDJitterCache &cache)
 {
 	if (sigma <= 0.0)
 		return;
-	unsigned int s = seed ? seed : 0x12345678u;
-	for (int i = 0; i < n * 3; i++)
+	int count = n * 3;
+	bool hit = (cache.deltas != 0 && cache.n == n &&
+		cache.sigma == sigma && cache.seed == seed);
+	if (!hit)
 	{
-		s = s * 1664525u + 1013904223u;
-		double u1 = ((s >> 8) & 0xffffff) / 16777216.0 + 1e-9;
-		s = s * 1664525u + 1013904223u;
-		double u2 = ((s >> 8) & 0xffffff) / 16777216.0;
-		double g = sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2);
-		f[i] += (float)(g * sigma * 0.08);
+		delete[] cache.deltas;
+		cache.deltas = new float[count];
+		cache.n = n;
+		cache.sigma = sigma;
+		cache.seed = seed;
+		unsigned int s = seed ? seed : 0x12345678u;
+		for (int i = 0; i < count; i++)
+		{
+			s = s * 1664525u + 1013904223u;
+			double u1 = ((s >> 8) & 0xffffff) / 16777216.0 + 1e-9;
+			s = s * 1664525u + 1013904223u;
+			double u2 = ((s >> 8) & 0xffffff) / 16777216.0;
+			double g = sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * u2);
+			cache.deltas[i] = (float)(g * sigma * 0.08);
+		}
 	}
+	for (int i = 0; i < count; i++)
+		f[i] += cache.deltas[i];
 }
 
 #endif // DITHER_BRIDGE_H

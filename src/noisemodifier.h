@@ -77,13 +77,20 @@ public:
 	{
 
 		int i;
-		srand(mSeed);
+		// Local reimplementation of the MSVC CRT LCG so noise output is
+		// bit-identical to the legacy Windows build on every platform.
+		unsigned int state = (unsigned int)mSeed;
 		for (i = 0; i < gDevice->mXRes * gDevice->mYRes; i++)
 		{
-
-			float r = (((rand() % 1024) - 512) / 512.0f) * mV;
-			float g = (((rand() % 1024) - 512) / 512.0f) * mV;
-			float b = (((rand() % 1024) - 512) / 512.0f) * mV;
+			state = state * 214013u + 2531011u;
+			int rv = (int)((state >> 16) & 0x7fff);
+			state = state * 214013u + 2531011u;
+			int gv = (int)((state >> 16) & 0x7fff);
+			state = state * 214013u + 2531011u;
+			int bv = (int)((state >> 16) & 0x7fff);
+			float r = (((rv % 1024) - 512) / 512.0f) * mV;
+			float g = (((gv % 1024) - 512) / 512.0f) * mV;
+			float b = (((bv % 1024) - 512) / 512.0f) * mV;
 			if (!mColornoise)
 			{
 				r = g = b;

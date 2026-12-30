@@ -33,9 +33,17 @@ MODULE_API void DitherImage_set_pixel_rgba(DitherImage* self, int x, int y, int 
         // convert sRGB values to linear color space
         double dr, dg, db;
         if(correct_gamma) {
-            dr = gamma_decode(r / 255.0);
-            dg = gamma_decode(g / 255.0);
-            db = gamma_decode(b / 255.0);
+            /* gamma_decode((v & 255) / 255.0) is fixed per input byte */
+            static double gamma_lut[256];
+            static int gamma_lut_ready = 0;
+            if (!gamma_lut_ready) {
+                for (int i = 0; i < 256; i++)
+                    gamma_lut[i] = gamma_decode(i / 255.0);
+                gamma_lut_ready = 1;
+            }
+            dr = gamma_lut[r & 255];
+            dg = gamma_lut[g & 255];
+            db = gamma_lut[b & 255];
         } else {
             dr = r / 255.0;
             dg = g / 255.0;

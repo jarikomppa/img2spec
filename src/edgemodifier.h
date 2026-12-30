@@ -134,30 +134,70 @@ public:
 		float *yedge = mYEdge;
 
 		int i, j;
-		for (i = 0; i < gDevice->mYRes; i++)
+		int W = gDevice->mXRes;
+		int H = gDevice->mYRes;
+		const float *in = gBitmapProcFloat;
+		for (i = 0; i < H; i++)
 		{
-			for (j = 0; j < gDevice->mXRes; j++)
+			for (j = 0; j < W; j++)
 			{
 				int c;
-				for (c = 0; c < 3; c++)
+				if (i > 1 && i < H - 1 && j > 1 && j < W - 1)
 				{
-					float ccx = 0;
-					float ccy = 0;
-					int x, y, m;
-					for (y = -1, m = 0; y < 2; y++)
+					// Interior fast path: all 9 taps inside the image. Only the
+					// non-zero Sobel taps are accumulated, in the original order.
+					const float *p00 = in + ((i - 1) * W + (j - 1)) * 3;
+					const float *p10 = p00 + 3;
+					const float *p20 = p00 + 6;
+					const float *p01 = p00 + W * 3;
+					const float *p21 = p01 + 6;
+					const float *p02 = p01 + W * 3;
+					const float *p12 = p02 + 3;
+					const float *p22 = p02 + 6;
+					float *xo = xedge + (i * W + j) * 3;
+					float *yo = yedge + (i * W + j) * 3;
+					for (c = 0; c < 3; c++)
 					{
-						for (x = -1; x < 2; x++, m++)
+						float ccx = 0;
+						ccx += -1 * p00[c];
+						ccx += 1 * p20[c];
+						ccx += -2 * p01[c];
+						ccx += 2 * p21[c];
+						ccx += -1 * p02[c];
+						ccx += 1 * p22[c];
+						float ccy = 0;
+						ccy += -1 * p00[c];
+						ccy += -2 * p10[c];
+						ccy += -1 * p20[c];
+						ccy += 1 * p02[c];
+						ccy += 2 * p12[c];
+						ccy += 1 * p22[c];
+						xo[c] = ccx;
+						yo[c] = ccy;
+					}
+				}
+				else
+				{
+					for (c = 0; c < 3; c++)
+					{
+						float ccx = 0;
+						float ccy = 0;
+						int x, y, m;
+						for (y = -1, m = 0; y < 2; y++)
 						{
-							if (x + j > 0 && x + j < gDevice->mXRes &&
-								y + i > 0 && y + i < gDevice->mYRes)
+							for (x = -1; x < 2; x++, m++)
 							{
-								ccx += matrix_x[m] * gBitmapProcFloat[((i + y) * gDevice->mXRes + j + x) * 3 + c];
-								ccy += matrix_y[m] * gBitmapProcFloat[((i + y) * gDevice->mXRes + j + x) * 3 + c];
+								if (x + j > 0 && x + j < W &&
+									y + i > 0 && y + i < H)
+								{
+									ccx += matrix_x[m] * in[((i + y) * W + j + x) * 3 + c];
+									ccy += matrix_y[m] * in[((i + y) * W + j + x) * 3 + c];
+								}
 							}
 						}
+						xedge[(i * W + j) * 3 + c] = ccx;
+						yedge[(i * W + j) * 3 + c] = ccy;
 					}
-					xedge[(i * gDevice->mXRes + j) * 3 + c] = ccx;
-					yedge[(i * gDevice->mXRes + j) * 3 + c] = ccy;
 				}
 			}
 		}

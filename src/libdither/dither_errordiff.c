@@ -176,10 +176,20 @@ MODULE_API void error_diffusion_dither_color(const ColorImage* img, const ErrorD
         }
     }
     // do the error diffusion...
-    FloatColor* buffer = (FloatColor*)calloc(image_size, sizeof(FloatColor));
+    FloatColor* buffer = (FloatColor*)malloc(image_size * sizeof(FloatColor));
     memcpy(buffer, img->b_linear, image_size * sizeof(FloatColor));
 
-    ByteColor bc;
+    /* Precompute error-diffusion coefficients and palette colors; these are
+       constant for the whole frame and avoid repeated divisions/copies. */
+    double* wdiv = (double*)malloc((size_t)matrix_length * 2 * sizeof(double));
+    for (int g = 0; g < matrix_length * 2; g++)
+        wdiv[g] = m_weights[g] / m->divisor;
+    size_t pal_n = lookup_pal->target_palette->size;
+    FloatColor* pal_lin = (FloatColor*)malloc(pal_n * sizeof(FloatColor));
+    const ByteColor* pal_srgb = (const ByteColor*)lookup_pal->target_palette->buffer;
+    for (size_t i = 0; i < pal_n; i++)
+        FloatColor_from_ByteColor(&pal_lin[i], &pal_srgb[i]);
+
     int direction = 0; // FORWARD
     int direction_toggle = 1;
     if(serpentine) direction_toggle = 2;
@@ -197,23 +207,25 @@ MODULE_API void error_diffusion_dither_color(const ColorImage* img, const ErrorD
         for (int x = start; x != end; x += step) {
             FloatColor  error_new;
             size_t addr = (size_t)(y * img->width + x);
-            ColorImage_get_srgb(img, addr, &bc);
-            if (bc.a != 0) {  // dither all not fully transparent pixels
+            if (img->b_srgb[addr].a != 0) {  // dither all not fully transparent pixels
                 FloatColor *color = &buffer[addr];         // get error (linear)
-                FloatColor_clamp(color);
+                if (color->r > 1.0) color->r = 1.0; else if (color->r < 0.0) color->r = 0.0;
+                if (color->g > 1.0) color->g = 1.0; else if (color->g < 0.0) color->g = 0.0;
+                if (color->b > 1.0) color->b = 1.0; else if (color->b < 0.0) color->b = 0.0;
 
                 size_t index = CachedPalette_find_closest_color(lookup_pal, color); // get closest
                 out[addr] = (int) index; // set out image
-                ByteColor *srgb_b = BytePalette_get(lookup_pal->target_palette, index); // get sRGB color
 
-                FloatColor_from_ByteColor(&error_new, srgb_b);
-                FloatColor_sub(color, &error_new); // calculate new error
+                error_new = pal_lin[index];
+                color->r -= error_new.r; // calculate new error
+                color->g -= error_new.g;
+                color->b -= error_new.b;
                 for (int g = 0; g < matrix_length; g++) {
                     int xx = x + m_offset_x[g + matrix_length * direction];
                     if (-1 < xx && xx < img->width) {
                         int yy = y + m_offset_y[g];
                         if (yy < img->height) {
-                            double dd = (double) m_weights[g + matrix_length * direction] / m->divisor;
+                            double dd = wdiv[g + matrix_length * direction];
                             addr = (size_t)(yy * img->width + xx);
                             buffer[addr].r += (color->r * dd);
                             buffer[addr].g += (color->g * dd);
@@ -227,6 +239,8 @@ MODULE_API void error_diffusion_dither_color(const ColorImage* img, const ErrorD
         }
         direction = (y + 1) % direction_toggle;
     }
+    free(pal_lin);
+    free(wdiv);
     free(buffer);
     free(m_weights);
     free(m_offset_x);

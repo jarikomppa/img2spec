@@ -19,6 +19,7 @@ public:
 	int *mOut;
 	float *mWork;
 	int mWorkN;
+	LDJitterCache mJitter;
 
 	virtual char *getname() { return "OrderedDither"; }
 
@@ -169,8 +170,8 @@ public:
 		if (mMatrix < 0 || mMatrix >= LD_ORDERED_COUNT) mMatrix = 3;
 
 		memcpy(mWork, gBitmapProcFloat, sizeof(float) * n * 3);
-		LD_JitterFloat(mWork, n, mSigma, (unsigned int)mSeed);
-		LD_FillColorImage(mImg, mWork, w, false);
+		LD_JitterFloat(mWork, n, mSigma, (unsigned int)mSeed, mJitter);
+		LD_FillColorImage(mImg, mWork, w, false, false);
 		LD_EnsurePalette(mPal, mPalDev, 64, mPalCount, mPalMode, gDevice, mCompare);
 
 		OrderedDitherMatrix *m = LD_GetOrdered(mMatrix, mVarStep, mGradSize, mGradA, mGradB, mGradC);
