@@ -57,6 +57,7 @@ static void LD_GalleryBuildMono(LDGalleryCache *c, unsigned char *pixels, int at
 	for (int fam = 0; fam < 11; fam++)
 	{
 		memset(out, 0, (size_t)cellW * cellH);
+		dither_rng_seed(1);
 		switch (fam)
 		{
 		case 0: threshold_dither(img, 0.5, 0.0f, out); break;

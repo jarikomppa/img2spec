@@ -47,6 +47,10 @@ MODULE_API double gamma_encode(double c);
 /* ************************************************* */
 
 /* create a new DitherImage */
+/* Seeds the deterministic PRNG used by dither algorithms with randomness
+ * (threshold noise, grid, kallebach, variable error diffusion, jitter). */
+MODULE_API void dither_rng_seed(uint32_t seed);
+
 MODULE_API DitherImage* DitherImage_new(int width, int height);
 /* frees the DitherImage's memory */
 MODULE_API void DitherImage_free(DitherImage* self);

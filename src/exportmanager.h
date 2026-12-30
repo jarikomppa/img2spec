@@ -48,7 +48,7 @@ static LONG WINAPI exportVectoredHandler(EXCEPTION_POINTERS *ep)
 	if (gInExportFunc)
 	{
 		DWORD code = ep->ExceptionRecord->ExceptionCode;
-		std::string logPath = platform::path_join(gStartupCwd, "img2spec_crash.log");
+		std::string logPath = platform::path_join(gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "img2spec_crash.log");
 		FILE *cf = fopen(logPath.c_str(), "a");
 		if (cf)
 		{

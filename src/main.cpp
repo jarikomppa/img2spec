@@ -118,6 +118,22 @@ int gOptZoomStyle = 0;
 int gOptTrackFile = 1;
 int gDeviceId = 0;
 char gStartupCwd[MAX_PATH] = "";
+char gUserConfigDir[MAX_PATH] = "";
+// Transient status message shown in the main menu bar (M5/P0.4): kind 1=info,
+// 2=error, 3=success. Message expires after a few seconds.
+static char gUiStatus[256] = "";
+static int gUiStatusKind = 0;
+static Uint32 gUiStatusUntil = 0;
+static void ui_status_set(int kind, const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	std::vsnprintf(gUiStatus, sizeof(gUiStatus), fmt, args);
+	va_end(args);
+	gUiStatus[sizeof(gUiStatus) - 1] = 0;
+	gUiStatusKind = kind;
+	gUiStatusUntil = SDL_GetTicks() + 4000;
+}
 
 // Видео-режим
 bool gVideoMode = false;
@@ -131,6 +147,7 @@ int gVideoCurrentFrame = 0;
 int gVideoWidth = 0;
 int gVideoHeight = 0;
 bool gVideoPlaying = false;
+bool gOptVideoLoop = false;
 Uint32 gVideoPlayLastTick = 0;
 bool gWindowExport = false;
 bool gVideoExportActive = false;
@@ -637,7 +654,8 @@ static const Uint32 kAutosaveIntervalMs = 60000;
 
 static void autosave_path(char *out, size_t cap)
 {
-	_snprintf(out, cap, "%s" PATH_SEP "img2spec_autosave.isw", gStartupCwd);
+	_snprintf(out, cap, "%s" PATH_SEP "img2spec_autosave.isw",
+		gUserConfigDir[0] ? gUserConfigDir : gStartupCwd);
 }
 
 static std::string history_serialize()
@@ -895,7 +913,7 @@ void savepreset()
 
 static bool preset_dir_path(std::string &dir)
 {
-	dir = platform::path_join(gStartupCwd, "presets");
+	dir = platform::path_join(gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "presets");
 	return true;
 }
 
@@ -917,6 +935,7 @@ static bool loadpreset_file(const char *FileName)
 	if (!root_value)
 	{
 		fprintf(stderr, "DIAG: loadpreset() json_parse_file failed\n");
+		ui_status_set(2, "Failed to load preset: %s", platform::path_basename(FileName).c_str());
 		return false;
 	}
 	JSON_Object *root = json_value_get_object(root_value);
@@ -930,10 +949,14 @@ static bool loadpreset_file(const char *FileName)
 		gDirtyPic = 1;
 		history_note_change();
 		fprintf(stderr, "DIAG: loadpreset() loaded '%s'\n", FileName);
+		ui_status_set(1, "Preset loaded: %s", platform::path_basename(FileName).c_str());
 		ok = true;
 	}
 	else
+	{
 		fprintf(stderr, "DIAG: loadpreset() invalid preset file\n");
+		ui_status_set(2, "Invalid preset file: %s", platform::path_basename(FileName).c_str());
+	}
 	json_value_free(root_value);
 	return ok;
 }
@@ -996,6 +1019,10 @@ static bool preset_save_named(const char *name)
 	int rc = json_serialize_to_file_pretty(root_value, path.c_str());
 	json_value_free(root_value);
 	fprintf(stderr, "DIAG: preset_save_named() '%s' -> %s\n", safe, path.c_str());
+	if (rc == JSONSuccess)
+		ui_status_set(3, "Preset saved: %s", safe);
+	else
+		ui_status_set(2, "Failed to save preset: %s", safe);
 	return rc == JSONSuccess;
 }
 
@@ -1484,6 +1511,29 @@ void pipe_loop()
 	gSourceImageData = 0;
 }
 
+// Updates the cell inspector target from the currently hovered preview image
+// (main Original/Modified/Result views). view: 0=Result, 1=Modified, 2=Original.
+static void update_hover_cell_from_item(int view)
+{
+	if (!gDevice) return;
+	ImVec2 mn = ImGui::GetItemRectMin();
+	ImVec2 mx = ImGui::GetItemRectMax();
+	ImVec2 mp = ImGui::GetMousePos();
+	float w = mx.x - mn.x, h = mx.y - mn.y;
+	if (w <= 0.0f || h <= 0.0f) return;
+	int px = (int)((mp.x - mn.x) / w * (float)gDevice->mXRes);
+	int py = (int)((mp.y - mn.y) / h * (float)gDevice->mYRes);
+	if (px < 0) px = 0;
+	if (px >= gDevice->mXRes) px = gDevice->mXRes - 1;
+	if (py < 0) py = 0;
+	if (py >= gDevice->mYRes) py = gDevice->mYRes - 1;
+	int cellht = gDevice->cell_height();
+	if (cellht < 1) cellht = 8;
+	gHoverCellX = px / 8;
+	gHoverCellY = py / cellht;
+	gHoverView = view;
+}
+
 // Build the default docking layout: previews in the centre, modifier stack on
 // the right, add/options on the left, histograms/attributes at the bottom.
 static void build_default_dock_layout(ImGuiID dockspace_id)
@@ -1518,6 +1568,10 @@ int main(int aParamc, char**aParams)
 	SDL_SysWMinfo wminfo;
 
 	GetCurrentDirectoryA(MAX_PATH, gStartupCwd);
+	{
+		std::string cfg = platform::user_config_dir();
+		_snprintf(gUserConfigDir, sizeof(gUserConfigDir), "%s", cfg.c_str());
+	}
 
 #ifdef _WIN32
 	AddVectoredExceptionHandler(0, exportVectoredHandler);
@@ -1711,6 +1765,21 @@ int main(int aParamc, char**aParams)
 		}
 	}
 
+	// Hidden GUI smoke mode (--ui-smoke [--ui-smoke-frames N]): open the window,
+	// move a synthetic cursor across the viewport, run N frames and fail on
+	// ImGui ID conflicts. Used by CTest (skipped on headless systems).
+	bool uiSmoke = false;
+	int uiSmokeFrames = 40;
+	for (int ai = 1; ai < aParamc; ai++)
+	{
+		if (aParams[ai] && strcmp(aParams[ai], "--ui-smoke") == 0)
+			uiSmoke = true;
+		else if (aParams[ai] && strcmp(aParams[ai], "--ui-smoke-frames") == 0 && ai + 1 < aParamc)
+			uiSmokeFrames = atoi(aParams[++ai]);
+	}
+	int uiSmokeIdConflicts = 0;
+	int uiSmokeFrame = 0;
+
 	SDL_Window *window = 0;
 	SDL_GLContext glcontext = 0;
 	ImVec4 clear_color(114, 144, 154, 255);
@@ -1739,6 +1808,9 @@ int main(int aParamc, char**aParams)
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
 		ImGuiIO& io = ImGui::GetIO();
+		static std::string s_iniPath = platform::path_join(
+			gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "imgui.ini");
+		io.IniFilename = s_iniPath.c_str();
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 		ImGui::StyleColorsClassic();
 		ImGui_ImplSDL2_InitForOpenGL(window, glcontext);
@@ -1818,6 +1890,15 @@ int main(int aParamc, char**aParams)
 
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+        if (uiSmoke)
+        {
+            ImGuiIO& sio = ImGui::GetIO();
+            const int cols = 16, rows = 10;
+            int cell = uiSmokeFrame;
+            float fx = sio.DisplaySize.x * ((float)(cell % cols) + 0.5f) / (float)cols;
+            float fy = sio.DisplaySize.y * ((float)((cell / cols) % rows) + 0.5f) / (float)rows;
+            sio.AddMousePosEvent(fx, fy);
+        }
         ImGui::NewFrame();
 
         // Docking host covering the main viewport. Build a sensible default
@@ -1840,15 +1921,25 @@ int main(int aParamc, char**aParams)
 		// Undo/Redo keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z).
 		static bool s_histSkipNextNote = false;
 		bool histReqUndo = false, histReqRedo = false;
+		bool historyAvailable = !(gVideoMode && gKeyframesLoaded);
 		{
 			ImGuiIO& io = ImGui::GetIO();
-			if (!io.WantTextInput && io.KeyCtrl)
+			if (historyAvailable && !io.WantTextInput && io.KeyCtrl)
 			{
 				if (ImGui::IsKeyPressed(ImGuiKey_Z, false))
 				{
 					if (io.KeyShift) histReqRedo = true; else histReqUndo = true;
 				}
 				if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) histReqRedo = true;
+			}
+			if (gVideoMode && !io.WantTextInput && !io.KeyCtrl)
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
+					gVideoPlaying = !gVideoPlaying;
+				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false))
+					gVideoPendingFrame = std::max(0, gVideoCurrentFrame - 1);
+				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false))
+					gVideoPendingFrame = std::min(gVideoTotalFrames - 1, gVideoCurrentFrame + 1);
 			}
 		}
 
@@ -1897,10 +1988,13 @@ int main(int aParamc, char**aParams)
 			if (ImGui::BeginMenu("Edit"))
 			{
 				int undoCount = (int)s_undoStack.size() + (s_histPending ? 1 : 0);
-				if (ImGui::MenuItem("Undo", "Ctrl+Z", false, undoCount > 0)) histReqUndo = true;
-				if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !s_redoStack.empty())) histReqRedo = true;
+				if (ImGui::MenuItem("Undo", "Ctrl+Z", false, historyAvailable && undoCount > 0)) histReqUndo = true;
+				if (ImGui::MenuItem("Redo", "Ctrl+Y", false, historyAvailable && !s_redoStack.empty())) histReqRedo = true;
 				ImGui::Separator();
-				ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
+				if (historyAvailable)
+					ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
+				else
+					ImGui::TextDisabled("Undo/Redo off while keyframes are loaded");
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Window"))
@@ -1972,6 +2066,21 @@ int main(int aParamc, char**aParams)
 					if (ImGui::MenuItem("Reload automatically", 0, (bool*)&gOptTrackFile)) {};
 
 					ImGui::EndMenu();
+				}
+			}
+			// Transient status message on the right side of the menu bar.
+			if (gUiStatus[0] && (Sint32)(gUiStatusUntil - SDL_GetTicks()) > 0)
+			{
+				float tw = ImGui::CalcTextSize(gUiStatus).x;
+				float avail = ImGui::GetWindowWidth() - ImGui::GetCursorPosX() - tw - 16.0f;
+				if (avail > 0.0f)
+				{
+					ImGui::SameLine();
+					ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail);
+					ImVec4 col = (gUiStatusKind == 2) ? ImVec4(1.0f, 0.5f, 0.5f, 1.0f)
+						: (gUiStatusKind == 3) ? ImVec4(0.6f, 1.0f, 0.65f, 1.0f)
+						: ImVec4(0.85f, 0.85f, 0.85f, 1.0f);
+					ImGui::TextColored(col, "%s", gUiStatus);
 				}
 			}
 			ImGui::EndMainMenuBar();
@@ -2440,6 +2549,7 @@ int main(int aParamc, char**aParams)
 			ImGui::Image((ImTextureID)gTextureOrig, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
 			if (ImGui::IsItemHovered())
 			{
+				update_hover_cell_from_item(2);
 				ImGui::BeginTooltip();
 				float focus_sz = 32.0f;
 				float focus_x = ImGui::GetMousePos().x - tex_screen_pos.x - focus_sz * 0.5f; if (focus_x < 0.0f) focus_x = 0.0f; else if (focus_x > gDevice->mXRes - focus_sz) focus_x = gDevice->mXRes - focus_sz;
@@ -2458,6 +2568,7 @@ int main(int aParamc, char**aParams)
 			ImGui::Image((ImTextureID)gTextureProc, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
 			if (ImGui::IsItemHovered())
 			{
+				update_hover_cell_from_item(1);
 				ImGui::BeginTooltip();
 				float focus_sz = 32.0f;
 				float focus_x = ImGui::GetMousePos().x - tex_screen_pos.x - focus_sz * 0.5f; if (focus_x < 0.0f) focus_x = 0.0f; else if (focus_x > gDevice->mXRes - focus_sz) focus_x = gDevice->mXRes - focus_sz;
@@ -2476,6 +2587,7 @@ int main(int aParamc, char**aParams)
 			ImGui::Image((ImTextureID)gTextureSpec, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
 			if (ImGui::IsItemHovered())
 			{
+				update_hover_cell_from_item(0);
 				ImGui::BeginTooltip();
 				float focus_sz = 32.0f;
 				float focus_x = ImGui::GetMousePos().x - tex_screen_pos.x - focus_sz * 0.5f; if (focus_x < 0.0f) focus_x = 0.0f; else if (focus_x > gDevice->mXRes - focus_sz) focus_x = gDevice->mXRes - focus_sz;
@@ -2588,6 +2700,8 @@ int main(int aParamc, char**aParams)
 			ImGui::SameLine();
 			if (ImGui::Button(gVideoPlaying ? "||##play" : ">##play"))
 				gVideoPlaying = !gVideoPlaying;
+			ImGui::SameLine();
+			ImGui::Checkbox("Loop", &gOptVideoLoop);
 			ImGui::SameLine();
 
 			int sec = (int)(gVideoCurrentFrame / gVideoFps);
@@ -2863,11 +2977,29 @@ int main(int aParamc, char**aParams)
 				loadpreset_file(p.c_str());
 			}
 			ImGui::SameLine();
-			if (ImGui::Button("Del") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
 			{
-				std::string p = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
-				platform::remove_file(p);
-				s_presetRefresh = true;
+				static int s_presetDelSel = -1;
+				static Uint32 s_presetDelTick = 0;
+				bool delArmed = (s_presetSel >= 0 && s_presetDelSel == s_presetSel &&
+					SDL_GetTicks() - s_presetDelTick < 3000);
+				if (ImGui::Button(delArmed ? "Confirm?" : "Del") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
+				{
+					if (delArmed)
+					{
+						std::string p = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
+						if (platform::remove_file(p))
+							ui_status_set(1, "Preset deleted: %s", s_presetList[s_presetSel].c_str());
+						else
+							ui_status_set(2, "Failed to delete preset");
+						s_presetDelSel = -1;
+						s_presetRefresh = true;
+					}
+					else
+					{
+						s_presetDelSel = s_presetSel;
+						s_presetDelTick = SDL_GetTicks();
+					}
+				}
 			}
 			ImGui::SameLine();
 			if (ImGui::Button("Refresh")) s_presetRefresh = true;
@@ -2875,12 +3007,32 @@ int main(int aParamc, char**aParams)
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
 			ImGui::InputTextWithHint("##preset_name", "preset name", s_presetName, sizeof(s_presetName));
 			ImGui::SameLine();
-			if (ImGui::Button("Save as") && s_presetName[0])
 			{
-				if (preset_save_named(s_presetName))
+				static char s_overwriteConfirm[64] = "";
+				static Uint32 s_overwriteTick = 0;
+				bool owArmed = s_presetName[0] && strcmp(s_overwriteConfirm, s_presetName) == 0 &&
+					SDL_GetTicks() - s_overwriteTick < 3000;
+				if (ImGui::Button(owArmed ? "Overwrite?" : "Save as") && s_presetName[0])
 				{
-					s_presetRefresh = true;
-					s_presetName[0] = 0;
+					char safe[64];
+					preset_sanitize_name(s_presetName, safe, sizeof(safe));
+					std::string p = platform::path_join(s_presetDir, std::string(safe) + ".json");
+					bool exists = safe[0] && platform::file_exists(p);
+					if (exists && !owArmed)
+					{
+						strncpy(s_overwriteConfirm, s_presetName, sizeof(s_overwriteConfirm) - 1);
+						s_overwriteConfirm[sizeof(s_overwriteConfirm) - 1] = 0;
+						s_overwriteTick = SDL_GetTicks();
+					}
+					else
+					{
+						if (preset_save_named(s_presetName))
+						{
+							s_presetRefresh = true;
+							s_presetName[0] = 0;
+						}
+						s_overwriteConfirm[0] = 0;
+					}
 				}
 			}
 			ImGui::Separator();
@@ -2924,9 +3076,14 @@ int main(int aParamc, char**aParams)
 			s_histSkipNextNote = false;
 			history_set_baseline();
 		}
-		else if (gDirty)
+		else if (gDirty && !(gVideoMode && gKeyframesLoaded))
 		{
 			history_note_change();
+		}
+		else if (gDirty)
+		{
+			// Keyframe mode: edits belong to the current keyframe, not history.
+			s_histSkipNextNote = true;
 		}
 		if (s_histPending && SDL_GetTicks() - s_histLastEditTick >= kHistDebounceMs)
 			history_commit_pending();
@@ -2980,6 +3137,16 @@ int main(int aParamc, char**aParams)
         glClearColor(clear_color.x, clear_color.y, clear_color.z, clear_color.w);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui::Render();
+        if (uiSmoke)
+        {
+            if (GImGui->DebugDrawIdConflictsId != 0 || GImGui->HoveredIdPreviousFrameItemCount > 1)
+            {
+                uiSmokeIdConflicts++;
+                if (uiSmokeIdConflicts <= 3)
+                    fprintf(stderr, "ui-smoke: ID conflict at frame %d (count=%d)\n",
+                        uiSmokeFrame, GImGui->HoveredIdPreviousFrameItemCount);
+            }
+        }
         ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
 
         // Queue pending scrub request (outside ImGui render pass). The actual
@@ -3012,17 +3179,36 @@ int main(int aParamc, char**aParams)
                     playEnd = gVideoExportOut;
                 if (next <= playEnd)
                     request_video_frame(next);
+                else if (gOptVideoLoop)
+                {
+                    int loopStart = (gVideoExportIn >= 0 && gVideoExportIn <= playEnd) ? gVideoExportIn : 0;
+                    request_video_frame(loopStart);
+                }
                 else
                     gVideoPlaying = false;
             }
         }
 
         SDL_GL_SwapWindow(window);
+        if (uiSmoke)
+        {
+            uiSmokeFrame++;
+            if (uiSmokeFrame >= uiSmokeFrames)
+                done = true;
+        }
     }
 
     // Don't lose keyframe edits made within the debounce window (2.3)
     keyframe_flush_sidecar();
     gFrameLoader.stop();
+
+    if (uiSmoke)
+    {
+        if (uiSmokeIdConflicts > 0)
+            fprintf(stderr, "FAIL ui_smoke: %d ID conflict frame(s)\n", uiSmokeIdConflicts);
+        else
+            fprintf(stderr, "PASS ui_smoke: %d frames, no ID conflicts\n", uiSmokeFrame);
+    }
 
     // Cleanup
     if (!pipe_mode)
@@ -3035,5 +3221,7 @@ int main(int aParamc, char**aParams)
         SDL_Quit();
     }
 
+    if (uiSmoke && uiSmokeIdConflicts > 0)
+        return 2;
     return 0;
 }

@@ -1,6 +1,7 @@
 #include "platform.h"
 
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <system_error>
 
@@ -75,6 +76,42 @@ namespace platform
 				std::filesystem::remove(it->path(), entryEc);
 		}
 		std::filesystem::remove(root, ec);
+	}
+
+	std::string user_config_dir()
+	{
+		const char *overrideDir = getenv("IMG2SPEC_CONFIG_DIR");
+		if (overrideDir && overrideDir[0])
+		{
+			if (ensure_dir(overrideDir))
+				return std::string(overrideDir);
+		}
+		std::string dir;
+#ifdef _WIN32
+		const char *appdata = getenv("APPDATA");
+		if (appdata && appdata[0])
+			dir = path_join(appdata, "img2spec");
+		else
+			dir = path_join(get_cwd(), "img2spec");
+#elif defined(__APPLE__)
+		const char *home = getenv("HOME");
+		if (home && home[0])
+			dir = path_join(home, "Library/Application Support/img2spec");
+		else
+			dir = path_join(get_cwd(), "img2spec");
+#else
+		const char *xdg = getenv("XDG_CONFIG_HOME");
+		const char *home = getenv("HOME");
+		if (xdg && xdg[0])
+			dir = path_join(xdg, "img2spec");
+		else if (home && home[0])
+			dir = path_join(path_join(home, ".config"), "img2spec");
+		else
+			dir = path_join(get_cwd(), "img2spec");
+#endif
+		if (ensure_dir(dir))
+			return dir;
+		return get_cwd();
 	}
 
 	std::string self_executable_path()

@@ -1,15 +1,14 @@
 #define MODULE_API_EXPORTS
 #include <stdlib.h>
 #include <stdint.h>
-#include <time.h>
 #include <string.h>
 #include "libdither.h"
+#include "random.h"
 #include "dither_varerrdiff_data.h"
 
 
 MODULE_API void variable_error_diffusion_dither(const DitherImage* img, enum VarDitherType type, bool serpentine, uint8_t* out) {
     /* Variable Error Diffusion, implementing Ostromoukhov's and Zhou Fang's approach */
-    srand((uint32_t)time(NULL));
     // dither matrix
     const int m_offset_x[2][3] = {{1, -1, 0}, {-1, 1, 0}};
     const int m_offset_y[2][3] = {{0, 1, 1}, {0, 1, 1}};
@@ -60,7 +59,7 @@ MODULE_API void variable_error_diffusion_dither(const DitherImage* img, enum Var
                     err = buffer[addr];
                     if (px >= 0.5)
                         px = 1.0 - px;
-                    double threshold = (128.0 + (rand() % 128) * (rand_scale[(int) (px * 128.0)] / 100.0)) / 256.0;
+                    double threshold = (128.0 + (int)(dither_rng_next() % 128) * (rand_scale[(int) (px * 128.0)] / 100.0)) / 256.0;
                     if (err >= threshold) {
                         out[addr] = 0xff;
                         err = buffer[addr] - 1.0;

@@ -1,8 +1,8 @@
 #define MODULE_API_EXPORTS
 #include <stdlib.h>
 #include <math.h>
-#include <time.h>
 #include "libdither.h"
+#include "random.h"
 #include "dither_kallebach_data.h"
 
 
@@ -11,7 +11,6 @@ MODULE_API void kallebach_dither(const DitherImage* img, bool random, uint8_t* o
      * The algorithm alternates between different dither arrays. The arrays can be
      * chosen at random (parameter: random = true) or in order (parameter: random = false)
      * */
-    srand((uint32_t)time(NULL));
     const int dither_array_size = 32;
     const int dither_array_count = 4;
     int height_map_m = (int)ceil((double)img->height / (double)dither_array_size);
@@ -24,7 +23,7 @@ MODULE_API void kallebach_dither(const DitherImage* img, bool random, uint8_t* o
             int upper_index = map[(int)((double)i / (double)dither_array_size) * (width_map_m + 1) + (int)((double)j / (double)dither_array_size + 1)];
             while(1) {
                 if(random) {
-                    current_index = rand() % (dither_array_count); // choose a dither array by random
+                    current_index = (int)(dither_rng_next() % (uint32_t)dither_array_count); // choose a dither array by random
                 } else {
                     current_index++;  // go through dither arrays in order
                     if (current_index == dither_array_count)

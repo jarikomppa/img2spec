@@ -414,6 +414,14 @@ public:
 		if (ImGui::SliderInt("Bitmap height in cells", &mOptHeightCells, 1, 512 / (8 >> mOptCellSize))) { gDirty = 1; gDirtyPic = 1; mYRes = mOptHeightCells * (8 >> mOptCellSize); }
 	}
 
+	virtual int cell_height()
+	{
+		int cs = mOptCellSize;
+		if (cs < 0) cs = 0;
+		if (cs > 3) cs = 3;
+		return 8 >> cs;
+	}
+
 	virtual void zoomed(int aWhich)
 	{
 		int tex;

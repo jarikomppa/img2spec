@@ -1,0 +1,90 @@
+{
+  "About": {
+    "WhatIsThis": "Image Spectrumizer 5.9 workspace file",
+    "Magic": "0x50534D49",
+    "Version": 4
+  },
+  "Config": {
+    "gDeviceId": 0
+  },
+  "Device": {
+    "Name": "ZXSpectrum",
+    "mOptAttribOrder": 0,
+    "mOptBright": 0.723,
+    "mOptPaper": 0,
+    "mOptCellSize": 0,
+    "mOptScreenOrder": 1,
+    "mOptWidthCells": 32,
+    "mOptHeightCells": 24,
+    "mOptConversionMode": 0,
+    "mOptPivotBias": 1,
+    "mOptEmptyCellInkColor": 0
+  },
+  "Stack": {
+    "Item[0]": {
+      "Name": "MonoDither",
+      "Type": 15,
+      "mEnabled": 1,
+      "mR_en": 1,
+      "mG_en": 1,
+      "mB_en": 1,
+      "mFamily": 0,
+      "mSeed": 3,
+      "mV": 1.0,
+      "mMaskMode": 0,
+      "mGamma": 0,
+      "mThreshold": 500,
+      "mNoise": 0.6,
+      "mInvert": 0
+    },
+    "Item[1]": {
+      "Name": "MonoDither",
+      "Type": 15,
+      "mEnabled": 1,
+      "mR_en": 1,
+      "mG_en": 1,
+      "mB_en": 1,
+      "mFamily": 1,
+      "mSeed": 7,
+      "mV": 1.0,
+      "mMaskMode": 0,
+      "mGamma": 0,
+      "mGridW": 4,
+      "mGridH": 4,
+      "mGridMin": 0,
+      "mGridAlt": 0,
+      "mInvert": 0
+    },
+    "Item[2]": {
+      "Name": "MonoDither",
+      "Type": 15,
+      "mEnabled": 1,
+      "mR_en": 1,
+      "mG_en": 1,
+      "mB_en": 1,
+      "mFamily": 7,
+      "mSeed": 5,
+      "mV": 1.0,
+      "mMaskMode": 0,
+      "mGamma": 0,
+      "mKallRandom": 1,
+      "mInvert": 0
+    },
+    "Item[3]": {
+      "Name": "MonoDither",
+      "Type": 15,
+      "mEnabled": 1,
+      "mR_en": 1,
+      "mG_en": 1,
+      "mB_en": 1,
+      "mFamily": 5,
+      "mSeed": 11,
+      "mV": 1.0,
+      "mMaskMode": 0,
+      "mGamma": 0,
+      "mVarType": 0,
+      "mVarSerp": 1,
+      "mInvert": 0
+    }
+  }
+}
