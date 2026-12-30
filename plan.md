@@ -25,8 +25,10 @@
     Variable Error Diffusion, jitter дают одинаковый SHA-256 между запусками
     и не зависят от времени; видео-кадры без «замороженного» паттерна в
     пределах секунды.
-- [x] **Undo/Redo и keyframes** — выбран вариант B: при загруженных keyframes
-  Undo/Redo отключены (меню Edit и Ctrl+Z), правки уходят в keyframe
+- [x] **Undo/Redo и keyframes** — при загруженных keyframes работает
+  отдельный undo/redo таблицы ключей (стек снапшотов до 32, Ctrl+Z/Y,
+  Edit → Undo/Redo keyframe, кнопки в окне Keyframes); undo live-стека при
+  этом отключён, правки уходят в keyframe
   - `history_*` в `src/main.cpp` не знает о keyframes: в видео-режиме
     `Ctrl+Z` меняет live-stack, но не keyframe кадра.
   - Вариант A: включать keyframe-состояние (или ключи целиком) в историю.
@@ -106,9 +108,10 @@
     Add/Update, Delete, Copy/Paste, Interpolate; dockable, Config
     gWindowKeyframes).
   - Сделано также: easing интерполяции (Linear / Ease in-out, Config),
-    число модификаторов в списке ключей.
+    число модификаторов в списке ключей, отмена/повтор правок ключей
+    (Undo key / Redo key, Ctrl+Z/Y в режиме keyframes).
   - Осталось: превью ключей, индикация «ключ изменён относительно
-    live-состояния», отмена правок ключей.
+    live-состояния».
 - [x] **Кэширование окон** — `attr_bitm()` кэширует текстуры по
   `gImageEpoch`; Zoomed-окна рисуются одним `InvisibleButton` + `DrawList::AddImage`
   (`Device::zoomed_cells_draw`, ZX/ZX3x64/ZXHalfTile/C64Hires/C64Multicolor).
