@@ -24,6 +24,34 @@ public:
 	virtual void attr_bitm() = 0;
 	virtual void options() = 0;
 	virtual void zoomed(int aWhich) = 0;
+	// Cell inspector text (M5): describes the cell/pixel under the cursor in a
+	// zoomed view. Devices with attributes override it with attr details.
+	virtual void cell_inspect(int cellX, int cellY, int view, char *out, size_t cap)
+	{
+		const char *vname = (view == 0) ? "Result" : (view == 1) ? "Modified" : (view == 2) ? "Original" : "-";
+		if (!out || cap == 0) return;
+		int cellht = (mYRes == 192 || mYRes == 200) ? 8 : 8;
+		if (cellX < 0 || cellY < 0 || cellX * 8 >= mXRes || cellY * cellht >= mYRes)
+		{
+			snprintf(out, cap, "Device: %s (%dx%d)\nHover a cell in a zoomed view",
+				getname(), mXRes, mYRes);
+			return;
+		}
+		int px = cellX * 8 + 4;
+		int py = cellY * cellht + cellht / 2;
+		if (px >= mXRes) px = mXRes - 1;
+		if (py >= mYRes) py = mYRes - 1;
+		unsigned int idx = (unsigned int)(py * mXRes + px);
+		unsigned int cs = gBitmapSpec ? gBitmapSpec[idx] : 0;
+		unsigned int cm = gBitmapProc ? gBitmapProc[idx] : 0;
+		unsigned int co = gBitmapOrig ? gBitmapOrig[idx] : 0;
+#define LD_RGB(w) ((((w) & 0xff) << 16) | ((w) & 0xff00) | (((w) >> 16) & 0xff))
+		snprintf(out, cap,
+			"Device: %s (%dx%d)\nCell %d,%d  Pixel %d,%d  View: %s\nResult #%06X  Modified #%06X  Original #%06X",
+			getname(), mXRes, mYRes, cellX, cellY, px, py, vname,
+			LD_RGB(cs) & 0xffffff, LD_RGB(cm) & 0xffffff, LD_RGB(co) & 0xffffff);
+#undef LD_RGB
+	}
 	virtual void writeOptions(JSON_Object *root) = 0;
 	virtual void readOptions(JSON_Object *root) = 0;
 	virtual char *getname() = 0;

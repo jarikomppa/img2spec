@@ -710,8 +710,13 @@ public:
 
 				if (ImGui::IsItemHovered())
 				{
+					gHoverCellX = j;
+					gHoverCellY = i;
+					gHoverView = aWhich;
 					ImGui::BeginTooltip();
-					ImGui::Text("x:%d\ny:%d", j, i);
+					char ibuf[512];
+					cell_inspect(j, i, aWhich, ibuf, sizeof(ibuf));
+					ImGui::TextUnformatted(ibuf);
 					ImGui::EndTooltip();
 				}
 
@@ -722,6 +727,47 @@ public:
 			}
 		}
 		ImGui::PopStyleVar();
+	}
+
+	virtual void cell_inspect(int cellX, int cellY, int view, char *out, size_t cap)
+	{
+		if (!out || cap == 0) return;
+		if (mOptCellSize < 0) mOptCellSize = 0;
+		if (mOptCellSize > 3) mOptCellSize = 3;
+		int cellht = 8 >> mOptCellSize;
+		int cellsX = mXRes / 8;
+		if (cellX < 0 || cellY < 0 || cellX >= cellsX || cellY * cellht >= mYRes)
+		{
+			snprintf(out, cap, "Device: %s (%dx%d, cell 8x%d)\nHover a cell in a zoomed view",
+				getname(), mXRes, mYRes, cellht);
+			return;
+		}
+		const char *vname = (view == 0) ? "Result" : (view == 1) ? "Modified" : (view == 2) ? "Original" : "-";
+		int px = cellX * 8 + 4;
+		int py = cellY * cellht + cellht / 2;
+		if (px >= mXRes) px = mXRes - 1;
+		if (py >= mYRes) py = mYRes - 1;
+		unsigned int idx = (unsigned int)(py * mXRes + px);
+		unsigned int cs = gBitmapSpec ? gBitmapSpec[idx] : 0;
+		unsigned int cm = gBitmapProc ? gBitmapProc[idx] : 0;
+		unsigned int co = gBitmapOrig ? gBitmapOrig[idx] : 0;
+		int attr = mSpectrumAttributes[cellY * cellsX + cellX];
+		int ink = attr & 7;
+		int paper = (attr >> 3) & 7;
+		int bright = (attr & 64) ? 8 : 0;
+		unsigned int cink = (unsigned int)gSpeccyPalette[ink | bright];
+		unsigned int cpaper = (unsigned int)gSpeccyPalette[paper | bright];
+#define LD_RGB(w) ((((w) & 0xff) << 16) | ((w) & 0xff00) | (((w) >> 16) & 0xff))
+		snprintf(out, cap,
+			"Device: %s (%dx%d, cell 8x%d)\nCell %d,%d  Pixel %d,%d  View: %s\n"
+			"attr 0x%02X: ink #%06X paper #%06X bright=%d flash=%d\n"
+			"Result #%06X  Modified #%06X  Original #%06X",
+			getname(), mXRes, mYRes, cellht,
+			cellX, cellY, px, py, vname,
+			attr, LD_RGB(cink) & 0xffffff, LD_RGB(cpaper) & 0xffffff,
+			(attr >> 6) & 1, (attr >> 7) & 1,
+			LD_RGB(cs) & 0xffffff, LD_RGB(cm) & 0xffffff, LD_RGB(co) & 0xffffff);
+#undef LD_RGB
 	}
 
 	virtual void writeOptions(JSON_Object *root)

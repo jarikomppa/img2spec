@@ -67,8 +67,21 @@ matrices) and **Error Diffusion Dither** (19 kernels):
 * `src/dither_gallery.h` is listed in CMake sources; thumbnails are not
   recomputed per frame.
 
+## Cell inspector
+
+* `Device::cell_inspect()` (default in `device.h`, ZX override in
+  `zxspectrumdevice.h`) formats the hovered cell/pixel: device and resolution,
+  cell and pixel coordinates, current view (Result/Modified/Original), result
+  RGB plus modified/original RGB. The ZX override adds the attribute byte,
+  ink/paper palette colors, bright and flash flags.
+* Hovering a cell in any `Zoomed output` / `Zoomed modified` / `Zoomed input`
+  view updates `gHoverCellX/Y/View` and shows the same info in the tooltip.
+* New dockable **Cell inspector** window (Window menu, persisted in
+  `Config.gWindowCellInspector`, docked at the bottom with Histograms) shows
+  the inspector text for the last hovered cell.
+
 ## Still open for M5/M6
 
-* Cell inspector panel, mono-dither family previews, presets quick-access polish.
+* Mono-dither family previews, presets quick-access polish.
 * Workspace autosave restore prompt and preset quick-access polish.
 * Release packaging/baselines for Linux/macOS (M6).
