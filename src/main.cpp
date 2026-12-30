@@ -2966,6 +2966,14 @@ int main(int aParamc, char**aParams)
 							frames, frames * gLastProcessMs / 1000.0f, gLastProcessMs);
 					else
 						ImGui::Text("Output: %dx%d, %d frames", outW, outH, frames);
+					if (frames > 0 && gVideoFps > 0.0 && !isGif)
+					{
+						double dur = (double)frames / gVideoFps;
+						double bpp = 0.30 * pow(0.88, (double)gOptExportQuality - 20.0);
+						if (bpp < 0.01) bpp = 0.01;
+						double mb = (double)outW * outH * gVideoFps * bpp * dur / 8.0 / (1024.0 * 1024.0);
+						ImGui::TextDisabled("Rough size: ~ %.1f MB (CRF/QP heuristic, no audio)", mb);
+					}
 				}
 				ImGui::Separator();
 				ImGui::Checkbox("Cleanup temporary files", &gOptExportCleanup);
