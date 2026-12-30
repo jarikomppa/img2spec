@@ -2958,6 +2958,14 @@ int main(int aParamc, char**aParams)
 						(int)inSec / 60, (int)inSec % 60, gVideoExportIn,
 						(int)outSec / 60, (int)outSec % 60, gVideoExportOut,
 						outSec - inSec);
+					int frames = (gVideoExportOut >= gVideoExportIn) ? (gVideoExportOut - gVideoExportIn + 1) : 0;
+					int outW = gDevice->mXRes * gOptExportScale;
+					int outH = gDevice->mYRes * gOptExportScale;
+					if (gLastProcessMs > 0.0f && frames > 0)
+						ImGui::Text("Output: %dx%d, %d frames; processing ~ %.1f s (last frame %.1f ms)", outW, outH,
+							frames, frames * gLastProcessMs / 1000.0f, gLastProcessMs);
+					else
+						ImGui::Text("Output: %dx%d, %d frames", outW, outH, frames);
 				}
 				ImGui::Separator();
 				ImGui::Checkbox("Cleanup temporary files", &gOptExportCleanup);
