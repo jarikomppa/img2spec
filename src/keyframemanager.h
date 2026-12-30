@@ -215,6 +215,8 @@ static JSON_Value* keyframe_build_interpolated(int frame)
 
 	double t = (double)(frame - gKeyframes[prevIdx].frame) /
 		(double)(gKeyframes[nextIdx].frame - gKeyframes[prevIdx].frame);
+	if (gOptKeyEase == 1)
+		t = t * t * (3.0 - 2.0 * t);  // smoothstep ease-in-out
 
 	JSON_Object *rootA = json_value_get_object(gKeyframes[prevIdx].snapshot);
 	JSON_Object *rootB = json_value_get_object(gKeyframes[nextIdx].snapshot);

@@ -191,7 +191,9 @@ public:
 			if (ImGui::Combo("##Family  ", &mFamily,
 				"Threshold\0Grid\0Pattern\0Dot Diffusion\0Dot Lippens\0"
 				"Variable Error Diffusion\0DBS (slow)\0Kacker-Allebach\0"
-				"Riemersma\0Error Diffusion (mono)\0Ordered (mono)\0")) { gDirty = 1; } ImGui::SameLine();
+				"Riemersma\0Error Diffusion (mono)\0Ordered (mono)\0")) { gDirty = 1; }
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Monochrome dithering family:\nThreshold/Noise, Grid, Pattern, Dot Diffusion/Lippens,\nVariable Error Diffusion, DBS, Kallebach, Riemersma,\nmono Error Diffusion, mono Ordered");
+			ImGui::SameLine();
 			if (ImGui::Button("-##family")) { gDirty = 1; mFamily = (mFamily + 11 - 1) % 11; } ImGui::SameLine();
 			if (ImGui::Button("+##family")) { gDirty = 1; mFamily = (mFamily + 11 + 1) % 11; } ImGui::SameLine();
 			if (ImGui::Button("Reset##family     ")) { gDirty = 1; mFamily = 0; } ImGui::SameLine();

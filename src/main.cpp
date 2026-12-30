@@ -114,6 +114,7 @@ bool gOptShowResult = true;
 int gOptPreviewMode = 0; // 0 All, 1 Original, 2 Modified, 3 Result
 int gOptScrubSkip = 1;   // video scrub refresh every N-th frame (1 = every frame)
 int gOptTheme = 0;       // 0 Classic, 1 Dark, 2 Light
+int gOptKeyEase = 0;     // 0 linear, 1 smoothstep ease-in-out
 bool gWindowKeyframes = false;
 float gLastProcessMs = 0.0f;
 unsigned int gImageEpoch = 0; // incremented after filter() for texture caches
@@ -821,6 +822,7 @@ void loadworkspace(char *aFilename = nullptr)
 				READCONFIG(gOptScrubSkip);
 				READCONFIG(gOptTheme);
 				READCONFIG(gWindowKeyframes);
+				READCONFIG(gOptKeyEase);
 				READCONFIG(gOptImagesDocked);
 				READCONFIG(gOptTrackFile);
 				READCONFIG(gOptTopmost);
@@ -879,6 +881,7 @@ bool saveworkspace_to(const char *FileName)
 		WRITECONFIG(gOptScrubSkip);
 		WRITECONFIG(gOptTheme);
 		WRITECONFIG(gWindowKeyframes);
+	WRITECONFIG(gOptKeyEase);
 	WRITECONFIG(gOptImagesDocked);
 	WRITECONFIG(gOptTrackFile);
 	WRITECONFIG(gOptTopmost);
@@ -952,6 +955,38 @@ void loadpreset()
 		"All Files (" ALL_FILES ")\0" ALL_FILES "\0\0");
 	if (!FileName) return;
 	loadpreset_file(FileName);
+}
+
+static const char *gBuiltinPresets[][3] = {
+	{ "ZX Spectrum default", "0", "ZXSpectrum" },
+	{ "ZX 3x64", "1", "ZX3x64" },
+	{ "C64 HiRes", "3", "C64Hires" },
+};
+
+static void presets_ensure_builtin()
+{
+	std::string dir;
+	preset_dir_path(dir);
+	if (!platform::ensure_dir(dir)) return;
+	for (size_t i = 0; i < sizeof(gBuiltinPresets) / sizeof(gBuiltinPresets[0]); i++)
+	{
+		std::string path = platform::path_join(dir, std::string(gBuiltinPresets[i][0]) + ".json");
+		if (platform::file_exists(path)) continue;
+		FILE *f = fopen(path.c_str(), "wb");
+		if (!f) continue;
+		fprintf(f,
+			"{\n"
+			"  \"About\": {\n"
+			"    \"WhatIsThis\": \"Image Spectrumizer \" VERSION \" preset file\",\n"
+			"    \"Magic\": \"0x50534D49\",\n"
+			"    \"Version\": 4\n"
+			"  },\n"
+			"  \"Config\": { \"gDeviceId\": %s },\n"
+			"  \"Device\": { \"Name\": \"%s\" },\n"
+			"  \"Stack\": {}\n"
+			"}\n", gBuiltinPresets[i][1], gBuiltinPresets[i][2]);
+		fclose(f);
+	}
 }
 
 static bool loadpreset_file(const char *FileName)
@@ -1599,6 +1634,7 @@ int main(int aParamc, char**aParams)
 		std::string cfg = platform::user_config_dir();
 		_snprintf(gUserConfigDir, sizeof(gUserConfigDir), "%s", cfg.c_str());
 	}
+	presets_ensure_builtin();
 
 #ifdef _WIN32
 	AddVectoredExceptionHandler(0, exportVectoredHandler);
@@ -2455,6 +2491,11 @@ int main(int aParamc, char**aParams)
 						gLastAppliedKeyframeIdx = -1;
 						gLastInterpFrame = -1;
 					}
+					if (ImGui::Combo("Easing", &gOptKeyEase, "Linear\0Ease in-out\0"))
+					{
+						gLastAppliedKeyframeIdx = -1;
+						gLastInterpFrame = -1;
+					}
 					ImGui::Separator();
 					if (ImGui::BeginChild("##keylist", ImVec2(0, 0)))
 					{
@@ -3087,6 +3128,7 @@ int main(int aParamc, char**aParams)
 			static int s_presetSel = -1;
 			static char s_presetName[64] = "";
 			static bool s_presetRefresh = true;
+			static bool s_renameMode = false;
 			static std::string s_presetDir;
 			if (s_presetRefresh)
 			{
@@ -3145,7 +3187,14 @@ int main(int aParamc, char**aParams)
 				}
 			}
 			ImGui::SameLine();
-			if (ImGui::Button("Refresh")) s_presetRefresh = true;
+			if (ImGui::Button("Ren") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
+			{
+				strncpy(s_presetName, s_presetList[s_presetSel].c_str(), sizeof(s_presetName) - 1);
+				s_presetName[sizeof(s_presetName) - 1] = 0;
+				s_renameMode = true;
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Refresh")) { s_presetRefresh = true; s_renameMode = false; }
 
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
 			ImGui::InputTextWithHint("##preset_name", "preset name", s_presetName, sizeof(s_presetName));
@@ -3155,26 +3204,53 @@ int main(int aParamc, char**aParams)
 				static Uint32 s_overwriteTick = 0;
 				bool owArmed = s_presetName[0] && strcmp(s_overwriteConfirm, s_presetName) == 0 &&
 					SDL_GetTicks() - s_overwriteTick < 3000;
-				if (ImGui::Button(owArmed ? "Overwrite?" : "Save as") && s_presetName[0])
+				const char *saveLabel = s_renameMode ? "Rename" : (owArmed ? "Overwrite?" : "Save as");
+				if (ImGui::Button(saveLabel) && s_presetName[0])
 				{
 					char safe[64];
 					preset_sanitize_name(s_presetName, safe, sizeof(safe));
 					std::string p = platform::path_join(s_presetDir, std::string(safe) + ".json");
-					bool exists = safe[0] && platform::file_exists(p);
-					if (exists && !owArmed)
+					if (s_renameMode && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
 					{
-						strncpy(s_overwriteConfirm, s_presetName, sizeof(s_overwriteConfirm) - 1);
-						s_overwriteConfirm[sizeof(s_overwriteConfirm) - 1] = 0;
-						s_overwriteTick = SDL_GetTicks();
+						std::string oldPath = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
+						if (safe[0] && oldPath != p && !platform::file_exists(p))
+						{
+							std::error_code ec;
+							std::filesystem::rename(std::filesystem::u8path(oldPath), std::filesystem::u8path(p), ec);
+							if (!ec)
+							{
+								s_presetRefresh = true;
+								s_renameMode = false;
+								s_presetName[0] = 0;
+							}
+							else
+								ui_status_set(2, "Failed to rename preset");
+						}
+						else if (!safe[0])
+							s_renameMode = false;
+						else if (oldPath != p)
+							ui_status_set(2, "Preset name already exists");
+						else
+							s_renameMode = false;
 					}
 					else
 					{
-						if (preset_save_named(s_presetName))
+						bool exists = safe[0] && platform::file_exists(p);
+						if (exists && !owArmed)
 						{
-							s_presetRefresh = true;
-							s_presetName[0] = 0;
+							strncpy(s_overwriteConfirm, s_presetName, sizeof(s_overwriteConfirm) - 1);
+							s_overwriteConfirm[sizeof(s_overwriteConfirm) - 1] = 0;
+							s_overwriteTick = SDL_GetTicks();
 						}
-						s_overwriteConfirm[0] = 0;
+						else
+						{
+							if (preset_save_named(s_presetName))
+							{
+								s_presetRefresh = true;
+								s_presetName[0] = 0;
+							}
+							s_overwriteConfirm[0] = 0;
+						}
 					}
 				}
 			}
