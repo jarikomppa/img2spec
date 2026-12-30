@@ -5,6 +5,7 @@ class MonoDitherModifier : public Modifier
 public:
 	bool mShowGallery;
 	int mFamily;    // 0 Threshold .. 10 Mono Ordered (see combo)
+	int mSeed;      // deterministic PRNG seed for stochastic families
 	float mV;       // strength 0..2
 	int mInvert;    // 0 off, 1 on
 	int mMaskMode;  // 0 Modulate (hue-preserving), 1 Replace B/W
@@ -52,6 +53,7 @@ public:
 	virtual void serialize(JSON_Object * root)
 	{
 		SERIALIZE(mFamily);
+		SERIALIZE(mSeed);
 		SERIALIZE(mV);
 		SERIALIZE(mInvert);
 		SERIALIZE(mMaskMode);
@@ -90,6 +92,7 @@ public:
 	{
 #pragma warning(disable:4244; disable:4800)
 		DESERIALIZE(mFamily);
+		DESERIALIZE(mSeed);
 		DESERIALIZE(mV);
 		DESERIALIZE(mInvert);
 		DESERIALIZE(mMaskMode);
@@ -135,6 +138,7 @@ public:
 	MonoDitherModifier()
 	{
 		mFamily = 0;
+		mSeed = 0;
 		mShowGallery = false;
 		mV = 1.0f;
 		mInvert = 0;
@@ -193,6 +197,7 @@ public:
 			if (ImGui::Button("Reset##family     ")) { gDirty = 1; mFamily = 0; } ImGui::SameLine();
 			if (ImGui::Button(mShowGallery ? "Hide gallery##family" : "Gallery##family")) mShowGallery = !mShowGallery;
 			ImGui::Text("Family");
+			{ int tmpSeed = mSeed; if (complexsliderint("Random seed", &tmpSeed, 0, 9999, 0, 1)) { mSeed = tmpSeed; gDirty = 1; } }
 			if (mShowGallery)
 			{
 				int sel = mFamily;
@@ -305,6 +310,7 @@ public:
 		// Families with traversal direction: mirror trick (upstream starts L-R).
 		bool mirror = (mFamily == 9 && (mErrDir == 1 || mErrDir == 3));
 		bool gamma = (mGamma != 0);
+		dither_rng_seed((unsigned int)(mSeed ? mSeed : 1));
 		LD_FillLuma(mImg, gBitmapProcFloat, w, h, gamma, mirror);
 
 		if (mAutoReq && mFamily == 0)

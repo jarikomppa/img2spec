@@ -1,14 +1,13 @@
 #define MODULE_API_EXPORTS
 #include <stdlib.h>
 #include <math.h>
-#include <time.h>
 #include <stdbool.h>
 #include "libdither.h"
+#include "random.h"
 
 inline int32_t MIN(int32_t a, int32_t b) { return((a) < (b) ? a : b); }
 
 MODULE_API void grid_dither(const DitherImage* img, int w, int h, int min_pixels, bool alt_algorithm, uint8_t* out) {
-    srand((uint32_t)time(NULL));
     size_t dimensions = (size_t)(img->width * img->height);
     for(size_t i = 0; i < dimensions; i++)
         out[i] = 0xff;
@@ -37,8 +36,8 @@ MODULE_API void grid_dither(const DitherImage* img, int w, int h, int min_pixels
                 int c = 0;
                 for(int i = 0; i < grid_area; i++) {
                     while(true) {
-                        int xr = rand() % (grid_width);
-                        int yr = rand() % (grid_height);
+                        int xr = (int)(dither_rng_next() % (uint32_t)(grid_width));
+                        int yr = (int)(dither_rng_next() % (uint32_t)(grid_height));
                         if(o[yr * grid_width + xr] == 0) {
                             if(x + xr < img->width && y + yr < img->height) {
                                 out[(y + yr) * img->width + x + xr] = 0;
@@ -54,8 +53,8 @@ MODULE_API void grid_dither(const DitherImage* img, int w, int h, int min_pixels
                 free(o);
             } else {
                 for (int i = 0; i < (int) n; i++) {
-                    int xx = x + (rand() % (MIN(x + grid_width, img->width) - x));
-                    int yy = y + (rand() % (MIN(y + grid_height, img->height) - y));
+                    int xx = x + (int)(dither_rng_next() % (uint32_t)(MIN(x + grid_width, img->width) - x));
+                    int yy = y + (int)(dither_rng_next() % (uint32_t)(MIN(y + grid_height, img->height) - y));
                     if (xx < img->width && yy < img->height)
                         out[yy * img->width + xx] = 0;
                 }

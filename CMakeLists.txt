@@ -219,7 +219,10 @@ if (BUILD_TESTING)
         add_test(NAME keyframes_semantics
                 COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_keyframes.py"
                         --exe "$<TARGET_FILE:img2spec_video>")
-        set_tests_properties(golden_pipe cli_export keyframes_semantics PROPERTIES TIMEOUT 300)
+        add_test(NAME dither_determinism
+                COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dither_determinism.py"
+                        --exe "$<TARGET_FILE:img2spec_video>")
+        set_tests_properties(golden_pipe cli_export keyframes_semantics dither_determinism PROPERTIES TIMEOUT 300)
 
         # FrameLoader unit test (uses ffmpeg if available; skip code 77 otherwise)
         add_executable(frame_loader_test
