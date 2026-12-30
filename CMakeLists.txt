@@ -166,6 +166,34 @@ if (APPKIT)
     target_link_libraries(img2spec_video ${APPKIT})
 endif ()
 
+# Release packaging (M6): install binary (+ bundled SDL2 on Windows) and docs,
+# then CPack archives per platform: ZIP on Windows/macOS, TGZ on Linux.
+install(TARGETS img2spec_video
+        RUNTIME DESTINATION .
+        BUNDLE DESTINATION .)
+if (WIN32)
+    if (TARGET SDL2::SDL2)
+        install(FILES $<TARGET_FILE:SDL2::SDL2> DESTINATION .)
+    endif ()
+    install(FILES "${CMAKE_BINARY_DIR}/$<CONFIG>/SDL2.dll" DESTINATION . OPTIONAL)
+endif ()
+install(FILES README.md README_ru.md CHANGELOG.md DESTINATION .)
+
+set(CPACK_PACKAGE_NAME "img2spec_video")
+set(CPACK_PACKAGE_VERSION_MAJOR 5)
+set(CPACK_PACKAGE_VERSION_MINOR 9)
+set(CPACK_PACKAGE_VERSION_PATCH 0)
+set(CPACK_PACKAGE_VENDOR "nodeus")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Image Spectrumizer / img2spec video fork")
+if (WIN32)
+    set(CPACK_GENERATOR "ZIP")
+elseif (APPLE)
+    set(CPACK_GENERATOR "ZIP")
+else ()
+    set(CPACK_GENERATOR "TGZ")
+endif ()
+include(CPack)
+
 # Black-box compatibility tests (M0). Requires Python 3, no third-party packages.
 include(CTest)
 if (BUILD_TESTING)
