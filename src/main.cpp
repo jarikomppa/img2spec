@@ -112,6 +112,10 @@ bool gOptShowOriginal = true;
 bool gOptShowModified = true;
 bool gOptShowResult = true;
 int gOptPreviewMode = 0; // 0 All, 1 Original, 2 Modified, 3 Result
+int gOptScrubSkip = 1;   // video scrub refresh every N-th frame (1 = every frame)
+int gOptTheme = 0;       // 0 Classic, 1 Dark, 2 Light
+bool gWindowKeyframes = false;
+float gLastProcessMs = 0.0f;
 bool gOptImagesDocked = true;
 int gOptTopmost = 0;
 int gOptZoom = 2;
@@ -813,6 +817,9 @@ void loadworkspace(char *aFilename = nullptr)
 				READCONFIG(gOptShowModified);
 				READCONFIG(gOptShowResult);
 				READCONFIG(gOptPreviewMode);
+				READCONFIG(gOptScrubSkip);
+				READCONFIG(gOptTheme);
+				READCONFIG(gWindowKeyframes);
 				READCONFIG(gOptImagesDocked);
 				READCONFIG(gOptTrackFile);
 				READCONFIG(gOptTopmost);
@@ -868,6 +875,9 @@ bool saveworkspace_to(const char *FileName)
 	WRITECONFIG(gOptShowModified);
 	WRITECONFIG(gOptShowResult);
 		WRITECONFIG(gOptPreviewMode);
+		WRITECONFIG(gOptScrubSkip);
+		WRITECONFIG(gOptTheme);
+		WRITECONFIG(gWindowKeyframes);
 	WRITECONFIG(gOptImagesDocked);
 	WRITECONFIG(gOptTrackFile);
 	WRITECONFIG(gOptTopmost);
@@ -1570,6 +1580,7 @@ static void build_default_dock_layout(ImGuiID dockspace_id)
 	ImGui::DockBuilderDockWindow("Zoomed input", dock_main);
 	ImGui::DockBuilderDockWindow("Modifiers", dock_right);
 	ImGui::DockBuilderDockWindow("Export video", dock_right);
+	ImGui::DockBuilderDockWindow("Keyframes", dock_right);
 	ImGui::DockBuilderDockWindow("Add Modifiers", dock_left);
 	ImGui::DockBuilderDockWindow("Options", dock_left);
 	ImGui::DockBuilderDockWindow("Attrib/bitmap", dock_bottom);
@@ -1827,7 +1838,9 @@ int main(int aParamc, char**aParams)
 			gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "imgui.ini");
 		io.IniFilename = s_iniPath.c_str();
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-		ImGui::StyleColorsClassic();
+		if (gOptTheme == 1) ImGui::StyleColorsDark();
+		else if (gOptTheme == 2) ImGui::StyleColorsLight();
+		else ImGui::StyleColorsClassic();
 		ImGui_ImplSDL2_InitForOpenGL(window, glcontext);
 		ImGui_ImplOpenGL2_Init();
 
@@ -2040,6 +2053,7 @@ int main(int aParamc, char**aParams)
 				if (ImGui::MenuItem("Zoomed input", 0, &gWindowZoomedInput)) {}
 				ImGui::Separator();
 				if (ImGui::MenuItem("Options", 0, &gWindowOptions)) {}
+				if (ImGui::MenuItem("Keyframes", 0, &gWindowKeyframes)) {}
 				ImGui::Separator();
 				if (ImGui::MenuItem("Reset layout")) { s_dockLayoutPending = true; }
 				ImGui::EndMenu();
@@ -2309,6 +2323,14 @@ int main(int aParamc, char**aParams)
 				ImGui::Combo("Track changes to source image", &gOptTrackFile, "Do not track\0Reload when changed\0");
 				if (ImGui::Combo("Keep window topmost", &gOptTopmost, "Normal window\0Topmost window\0")) gDirty = 1;
 				{ bool t = (gOptAutosave != 0); if (ImGui::Checkbox("Autosave every 60 s", &t)) gOptAutosave = t ? 1 : 0; }
+				if (ImGui::Combo("UI theme", &gOptTheme, "Classic\0Dark\0Light\0"))
+				{
+					if (gOptTheme == 1) ImGui::StyleColorsDark();
+					else if (gOptTheme == 2) ImGui::StyleColorsLight();
+					else ImGui::StyleColorsClassic();
+				}
+				if (ImGui::SliderInt("Video scrub frame skip", &gOptScrubSkip, 1, 8)) { if (gOptScrubSkip < 1) gOptScrubSkip = 1; }
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Refresh preview every N-th frame while dragging the timeline\n(1 = every frame, 3-4 = smoother on heavy modifier stacks)");
 			}
 			ImGui::End();
 		}
@@ -2390,6 +2412,66 @@ int main(int aParamc, char**aParams)
 			ImGui::End();
 		}
 
+		if (gWindowKeyframes)
+		{
+			if (ImGui::Begin("Keyframes", &gWindowKeyframes))
+			{
+				if (!gVideoMode)
+					ImGui::TextDisabled("Load a video to edit keyframes");
+				else
+				{
+					ImGui::Text("%d key%s, current frame %d", gKeyframeCount, gKeyframeCount == 1 ? "" : "s", gVideoCurrentFrame);
+					if (ImGui::Button("Add / Update"))
+					{
+						gKeyframeSuspendCapture = true;
+						keyframe_upsert(gVideoCurrentFrame);
+						gKeyframeSuspendCapture = false;
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Delete"))
+						keyframe_delete(gVideoCurrentFrame);
+					ImGui::SameLine();
+					if (ImGui::Button("Copy"))
+					{
+						for (int i = 0; i < gKeyframeCount; i++)
+							if (gKeyframes[i].frame == gVideoCurrentFrame && gKeyframes[i].snapshot)
+							{
+								if (gKeyframeClipboard) json_value_free(gKeyframeClipboard);
+								gKeyframeClipboard = json_value_deep_copy(gKeyframes[i].snapshot);
+								break;
+							}
+					}
+					ImGui::SameLine();
+					if (ImGui::Button("Paste") && gKeyframeClipboard)
+					{
+						keyframe_set_snapshot(gVideoCurrentFrame, json_value_deep_copy(gKeyframeClipboard));
+						gKeyframeSuspendCapture = true;
+						keyframe_apply(gVideoCurrentFrame);
+						gKeyframeSuspendCapture = false;
+					}
+					if (ImGui::Checkbox("Interpolate", &gOptInterpolateKeys))
+					{
+						gLastAppliedKeyframeIdx = -1;
+						gLastInterpFrame = -1;
+					}
+					ImGui::Separator();
+					if (ImGui::BeginChild("##keylist", ImVec2(0, 0)))
+					{
+						for (int i = 0; i < gKeyframeCount; i++)
+						{
+							char lbl[64];
+							snprintf(lbl, sizeof(lbl), "#%d  frame %d%s##kf%d", i, gKeyframes[i].frame,
+								(gKeyframes[i].frame == gVideoCurrentFrame) ? "  (current)" : "", i);
+							if (ImGui::Selectable(lbl, gKeyframes[i].frame == gVideoCurrentFrame, 0, ImVec2(0, 0)))
+								gVideoPendingFrame = gKeyframes[i].frame;
+						}
+					}
+					ImGui::EndChild();
+				}
+			}
+			ImGui::End();
+		}
+
 		if (gWindowExport && gVideoMode)
 		{
 			if (ImGui::Begin("Export video", &gWindowExport))
@@ -2411,7 +2493,9 @@ int main(int aParamc, char**aParams)
 				{
 					ImGui::Combo("Encoder", &gOptExportEncoder,
 						"NVIDIA NVENC\0AMD AMF\0CPU x264\0");
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("NVENC/AMF require a matching GPU and ffmpeg encoder;\nCPU x264 works everywhere");
 					ImGui::SliderInt("Quality (CRF/QP)", &gOptExportQuality, 0, 51);
+					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lower = better quality and larger file (CRF/QP 0..51)");
 				}
 				ImGui::SliderInt("Scale", &gOptExportScale, 1, 32);
 				ImGui::InputText("Extra ffmpeg params", gOptExportExtraParams, 1024);
@@ -2654,11 +2738,21 @@ int main(int aParamc, char**aParams)
 			float tlFrameH = ImGui::GetTextLineHeight() + ImGui::GetStyle().FramePadding.y * 2.0f;
 			float tlPadY = ImGui::GetStyle().FramePadding.y + tlFrameH * 0.5f;
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, tlPadY));
-			if (ImGui::SliderInt("##timeline", &gVideoCurrentFrame, 0,
-				(gVideoTotalFrames > 1) ? (gVideoTotalFrames - 1) : 1,
-				"Frame %.0f"))
 			{
-				gVideoPendingFrame = gVideoCurrentFrame;
+				static int s_scrubCounter = 0;
+				int skip = (gOptScrubSkip < 1) ? 1 : gOptScrubSkip;
+				if (ImGui::SliderInt("##timeline", &gVideoCurrentFrame, 0,
+					(gVideoTotalFrames > 1) ? (gVideoTotalFrames - 1) : 1,
+					"Frame %.0f"))
+				{
+					if (skip <= 1 || (s_scrubCounter % skip) == 0)
+						gVideoPendingFrame = gVideoCurrentFrame;
+					s_scrubCounter++;
+				}
+				if (ImGui::IsItemDeactivatedAfterEdit())
+					gVideoPendingFrame = gVideoCurrentFrame;
+				if (!ImGui::IsItemActive())
+					s_scrubCounter = 0;
 			}
 			ImGui::PopStyleVar();
 
@@ -2732,6 +2826,12 @@ int main(int aParamc, char**aParams)
 			if (ImGui::Button(">|"))
 				gVideoPendingFrame = gVideoTotalFrames - 1;
 			ImGui::SameLine();
+			if (ImGui::Button("In"))
+				gVideoPendingFrame = gVideoExportIn;
+			ImGui::SameLine();
+			if (ImGui::Button("Out"))
+				gVideoPendingFrame = gVideoExportOut;
+			ImGui::SameLine();
 			if (ImGui::Button(gVideoPlaying ? "||##play" : ">##play"))
 				gVideoPlaying = !gVideoPlaying;
 			ImGui::SameLine();
@@ -2744,6 +2844,14 @@ int main(int aParamc, char**aParams)
 				sec / 60, sec % 60,
 				totalSec / 60, totalSec % 60,
 				gVideoFps);
+			if (ImGui::IsItemHovered() && gLastProcessMs > 0.0f)
+				ImGui::SetTooltip("Last processing time: %.1f ms", gLastProcessMs);
+			if (gVideoRequestInFlight)
+			{
+				ImGui::SameLine();
+				ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "loading...");
+			}
+
 
 			// Export range markers are dragged with RMB (right mouse button):
 			// grab the marker's triangle/column and move it, LMB keeps scrubbing
@@ -3124,8 +3232,13 @@ int main(int aParamc, char**aParams)
 
 		if (gDirty)
 		{
+			Uint64 t0 = SDL_GetPerformanceCounter();
 			process_image();
 			gDevice->filter();
+			Uint64 t1 = SDL_GetPerformanceCounter();
+			Uint64 freq = SDL_GetPerformanceFrequency();
+			if (freq > 0)
+				gLastProcessMs = (float)((double)(t1 - t0) * 1000.0 / (double)freq);
 
 			update_texture(gTextureProc, gBitmapProc);
 			update_texture(gTextureSpec, gBitmapSpec);
