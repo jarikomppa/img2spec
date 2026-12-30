@@ -34,12 +34,12 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 
 - `src/main.cpp` — entry point and still the largest file: GUI, video state, pipe mode, keyframes, image processing glue. `main()` parses CLI options before any SDL/OpenGL call; `--pipe` and one-shot exports never create a window.
 - `src/core/` — `cli.*` (argument parsing), `convert.*` (pure pixel/colour conversions).
-- `src/video/` — `video_decode.*` (ffprobe query + single-frame ffmpeg decode via platform process layer).
+- `src/video/` — `video_decode.*` (ffprobe query + single-frame ffmpeg decode via platform process layer), `frame_loader.*` (asynchronous GUI preview decoder: persistent ffmpeg pipe + coalesced scrub requests).
 - `src/platform/` — `platform.*` (cwd/files/dirs/self exe/sleep/binary stdio), `process.*` (argv-based child processes and multi-stage pipelines without a shell), plus file-dialog shims (`win32.cpp`, `nonwin32.cpp`).
 - `src/*.h` — header-only device and modifier implementations (devices/modifiers still access globals declared in `main.cpp`, so include order there matters).
 - `img/` — screenshots for README (main-window.png, keyframes-ui.png, export-window.png).
 - `tests/` — black-box Python 3 compatibility tests, fixtures, golden baselines, benchmark (see `tests/README.md`).
-- `docs/` — milestone notes (`m0-baseline.md`, `m1-foundation.md`).
+- `docs/` — milestone notes (`m0-baseline.md`, `m1-foundation.md`, `m2-video-keyframes.md`).
 - `.github/workflows/ci.yml` — Windows/Linux/macOS build + CTest CI.
 - `README.md` — English documentation.
 - `README_ru.md` — Russian documentation.
@@ -50,10 +50,11 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 - **Modifiers** (`src/modifier.h`): stackable image processing pipeline. Each modifier is header-only, has `ui()`, `process()`, `serialize()`, `deserialize()`. 15 modifiers total: ScalePos, Quantize, Ordered Dither, Error Diffusion Dither, Mono Dither, Edge, Blur, Min/Max, HSV, YIQ, RGB, Contrast, Curve, Noise, SuperBlack.
 - **Workspace files** (`.isw`): JSON files via parson. Save/load all device + modifier state. Uses dot-notation (`json_object_dotset_number`).
 - **Pipe mode** (`--pipe`): reads raw RGB24 frames from stdin, processes through device + modifiers, writes RGBA to stdout. Frame size determined by `--width` / `--height` or device resolution.
-- **Video export**: triple-pipe chain: `ffmpeg (decode) → img2spec --pipe (process) → ffmpeg (encode)`, spawned directly through `platform::start_pipeline` (no shell, no `.bat`) on Windows and POSIX. Progress parsed from ffmpeg `-progress` output (decode + encode files). Mutually exclusive with pipe mode as before.
+- **Video export**: triple-pipe chain: `ffmpeg (decode) → img2spec --pipe (process) → ffmpeg (encode)`, spawned directly through `platform::start_pipeline` (no shell, no `.bat`) on Windows and POSIX. Progress parsed from ffmpeg `-progress` output (decode + encode files). Range export shifts keyframe frames by `-gVideoExportIn` to match pipe frame numbering. Success/failure is tracked via `gVideoExportStatus*` and shown in the Export window. Mutually exclusive with pipe mode as before.
+- **Async video preview** (`src/video/frame_loader.*`, `src/videopipeline.h`): `video::FrameLoader` worker thread keeps a persistent ffmpeg pipe, coalesces scrub requests and terminates the child on stop. GUI uses `request_video_frame()` / `poll_video_frame()`; `get_video_frame()` remains the synchronous fallback for headless callers.
 - **`--batch-stdin`**: reads JSON lines from stdin for batch image processing.
-- **Video keyframes** (`src/main.cpp:129-142`): `VideoKeyframe` struct with `int frame` + `JSON_Value* snapshot`. Stored in `gKeyframes[4096]`. Auto-capture on parameter change. Hold semantics (apply until next keyframe). Sidecar file: `<video>.keyframes.json`.
-- **Keyframe interpolation** (`--interpolate`): JSON numeric lerp between keyframe snapshots. Falls back to step when device types or modifier stacks differ. Enabled via checkbox or CLI flag.
+- **Video keyframes** (`src/keyframemanager.h`): `VideoKeyframe` struct with `int frame` + `JSON_Value* snapshot`. Stored in `gKeyframes[4096]`, always sorted by frame with one key per frame (sidecar/`--keys` loading sorts and deduplicates). Auto-capture on parameter change. Hold semantics (apply until next keyframe). Sidecar file: `<video>.keyframes.json`.
+- **Keyframe interpolation** (`--interpolate`): JSON numeric lerp between keyframe snapshots. Falls back to step when device types, modifier counts or modifier types differ. Enabled via checkbox or CLI flag. Mutations invalidate both step and interpolation caches.
 - **Serialization helpers**: `serialize_snapshot_to_json()` and `deserialize_snapshot_from_json()` used by workspace save/load, video export, and keyframe system.
 
 ## Remotes
@@ -71,7 +72,8 @@ Requires `mingw-w64-cmake` (e.g. Arch AUR).
 - Static linking for MinGW cross-builds (`-static` in cmake flags).
 - Output binary is `img2spec_video.exe` (both CMake and vcxproj). Renamed from original `img2spec` to distinguish the fork.
 - **ImGui SliderInt format string**: `SliderInt` internally converts to float and calls `SliderFloat`, which formats via `ImFormatString(buf, ..., display_format, *v)` where `*v` is float. Using `%d` is **undefined behavior** (float passed where int expected). Always use `%.0f` for integer-like display of slider values.
-- **`get_video_frame()` is blocking**: spawns ffmpeg subprocess and reads raw frames synchronously. Must not be called inside ImGui widget callbacks (causes UI freeze). Use pending frame mechanism (`gVideoPendingFrame`) to defer loading after `ImGui::Render()`.
-- **`gVideoCurrentFrame`**: set at the start of `get_video_frame()` before any early returns, so it updates even on pipe failure.
+- **`get_video_frame()` is blocking**: spawns ffmpeg subprocess and reads raw frames synchronously. Must not be called inside ImGui widget callbacks (causes UI freeze). GUI paths set `gVideoPendingFrame` and call `request_video_frame()` / `poll_video_frame()` (non-blocking, backed by `video::FrameLoader`) after `ImGui::Render()`.
+- **`gVideoCurrentFrame`**: set at the start of `get_video_frame()` before any early returns, and updated by `poll_video_frame()` when an async frame is applied.
+- **CMake include directories must not contain `src/platform`**: its `process.h` shadows the C runtime `<process.h>` pulled in by `<thread>` on MSVC and breaks `_beginthreadex`. Include platform headers as `platform/...`.
 - **JSON dot-notation**: all modifier params serialize as numbers via `json_object_dotset_number` with dot-notation (e.g. `Stack.mStrength`). Bool and enum fields (mEnabled, Type, gDeviceId) also serialize as numbers.
 - **Release builds**: copy `img2spec.exe` + `SDL2.dll` from `build/Release/` and `libraries/sdl2/` respectively. Release folder naming convention: `YYYY-MM-DD_vX.Y/`.

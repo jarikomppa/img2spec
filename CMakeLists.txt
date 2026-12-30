@@ -7,8 +7,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL2 REQUIRED)
 find_package(OpenGL REQUIRED)
+find_package(Threads REQUIRED)
 include_directories(${SDL2_INCLUDE_DIRS})
-include_directories("src" "src/imgui" "src/parson" "src/stb" "src/platform")
+# Note: "src/platform" is intentionally NOT an include directory. It contains
+# process.h, which would shadow the C runtime <process.h> pulled in by
+# <thread> on MSVC and break _beginthreadex. Platform headers are included
+# as "platform/...".
+include_directories("src" "src/imgui" "src/parson" "src/stb")
 
 set(SOURCES
         src/main.cpp
@@ -22,6 +27,8 @@ set(SOURCES
         src/core/convert.h
         src/video/video_decode.cpp
         src/video/video_decode.h
+        src/video/frame_loader.cpp
+        src/video/frame_loader.h
 
         src/imgui/imconfig.h
         src/imgui/imgui.cpp
@@ -138,7 +145,7 @@ set_target_properties(img2spec_video PROPERTIES C_STANDARD 11)
 if (WIN32)
     target_link_libraries(img2spec_video -Wl,--whole-archive ${SDL2_MAIN_LIBRARY} -Wl,--no-whole-archive)
 endif ()
-target_link_libraries(img2spec_video ${SDL2_LIBRARIES} ${OPENGL_LIBRARIES})
+target_link_libraries(img2spec_video ${SDL2_LIBRARIES} ${OPENGL_LIBRARIES} Threads::Threads)
 
 if (WIN32)
     target_link_libraries(img2spec_video winmm imm32 version)
@@ -169,7 +176,23 @@ if (BUILD_TESTING)
         add_test(NAME cli_export
                 COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py"
                         --exe "$<TARGET_FILE:img2spec_video>")
-        set_tests_properties(golden_pipe cli_export PROPERTIES TIMEOUT 300)
+        add_test(NAME keyframes_semantics
+                COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_keyframes.py"
+                        --exe "$<TARGET_FILE:img2spec_video>")
+        set_tests_properties(golden_pipe cli_export keyframes_semantics PROPERTIES TIMEOUT 300)
+
+        # FrameLoader unit test (uses ffmpeg if available; skip code 77 otherwise)
+        add_executable(frame_loader_test
+                tests/test_frame_loader.cpp
+                src/video/frame_loader.cpp
+                src/video/video_decode.cpp
+                src/platform/process.cpp
+                src/platform/platform.cpp)
+        target_include_directories(frame_loader_test PRIVATE src)
+        target_link_libraries(frame_loader_test Threads::Threads)
+        add_test(NAME frame_loader
+                COMMAND frame_loader_test "${CMAKE_CURRENT_BINARY_DIR}/frame_loader_test_input.avi")
+        set_tests_properties(frame_loader PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
     else ()
         message(WARNING "Python 3 interpreter not found; CTest compatibility tests are disabled")
     endif ()

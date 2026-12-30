@@ -75,6 +75,24 @@ export flag):
 Text exports use CRLF on Windows because files are opened in text mode, so
 baselines are recorded per platform (`win32`, `linux`, `darwin`).
 
+### `test_keyframes.py` — keyframe semantics (M2)
+
+Exercises keyframe edge cases through `--pipe` without golden baselines:
+
+* keyframe file order does not change output (step and `--interpolate`);
+* a present/absent modifier difference between surrounding keys falls back to
+  step instead of partially interpolating matching modifiers;
+* keyframes shifted by a range start (negative frames) reproduce the
+  corresponding slice of the original timeline with the same input frames.
+
+### `test_frame_loader.cpp` — async preview loader (M2)
+
+Compiled C++ test for `video::FrameLoader`. It generates a short synthetic
+clip with ffmpeg and checks sequential frames against synchronous
+`video::decode_frame()`, request coalescing, superseded-token `wait_for()`,
+backward seek, cached repeat, non-blocking `take()`, and stop/restart. Returns
+CTest skip code 77 when ffmpeg is not available.
+
 ## Recording baselines for a new platform
 
 Baselines are deliberately keyed by `sys.platform`. Build the reference v5.9

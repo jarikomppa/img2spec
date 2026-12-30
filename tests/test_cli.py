@@ -13,9 +13,8 @@ Each export is launched as a separate process because the CLI parser keeps
 only the last export flag. On Windows the text exports use CRLF because the
 files are opened in text mode; baselines are therefore recorded per platform.
 
-Only the Python standard library is required. On Linux run the tests under
-xvfb-run, because the legacy CLI initialises SDL/OpenGL before parsing the
-export flag (this will be removed in M1).
+Only the Python standard library is required. Since M1 the CLI parses export
+flags and runs without initializing SDL/OpenGL, so no X display is needed.
 """
 
 from __future__ import annotations

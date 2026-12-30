@@ -8,11 +8,27 @@
 #include "platform/platform.h"
 #include "platform/process.h"
 
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
+
+// Persistent export status shown in the Export window after the job ends:
+// 0 = none, 1 = success, 2 = error, 3 = info (running/cancelled).
+static int gVideoExportStatusKind = 0;
+static char gVideoExportStatus[512] = "";
+
+static void export_set_status(int kind, const char *fmt, ...)
+{
+	gVideoExportStatusKind = kind;
+	va_list args;
+	va_start(args, fmt);
+	std::vsnprintf(gVideoExportStatus, sizeof(gVideoExportStatus), fmt, args);
+	va_end(args);
+	gVideoExportStatus[sizeof(gVideoExportStatus) - 1] = 0;
+}
 
 static int gExportRunning = 0;
 static platform::Pipeline* gExportPipeline = NULL;
@@ -150,6 +166,8 @@ static std::vector<std::string> export_split_args(const char* text)
 
 void start_video_export()
 {
+	gVideoExportStatusKind = 0;
+	gVideoExportStatus[0] = 0;
 #ifdef _WIN32
 	gInExportFunc = 1;
 	gLastExportCheckpoint = 0;
@@ -207,6 +225,7 @@ void start_video_export()
 		gExportRunning = 0;
 		gVideoExportActive = false;
 		fprintf(stderr, "Export: cannot determine executable path\n");
+		export_set_status(2, "Export failed: cannot determine executable path");
 #ifdef _WIN32
 		gInExportFunc = 0;
 #endif
@@ -273,7 +292,10 @@ void start_video_export()
 			JSON_Value *entryVal = json_value_init_object();
 			json_array_append_value(karr, entryVal);
 			JSON_Object *entry = json_value_get_object(entryVal);
-			json_object_dotset_number(entry, "frame", gKeyframes[i].frame);
+			// Pipe frames are numbered from 0 within the exported range, so
+			// shift keyframes by the range start. Keys before the range become
+			// negative and still act as the effective starting state.
+			json_object_dotset_number(entry, "frame", gKeyframes[i].frame - rangeIn);
 			if (gKeyframes[i].snapshot)
 			{
 				JSON_Object *snap = json_value_get_object(gKeyframes[i].snapshot);
@@ -474,6 +496,7 @@ void start_video_export()
 		gVideoExportProgress = 0.0f;
 		gVideoExportActive = false;
 		fprintf(stderr, "Export: failed to start pipeline\n");
+		export_set_status(2, "Export failed: could not start ffmpeg pipeline");
 #ifdef _WIN32
 		gInExportFunc = 0;
 #endif
@@ -484,6 +507,7 @@ void start_video_export()
 	gExportRunning = 1;
 	gVideoExportProgress = 0.0f;
 	gVideoExportActive = true;
+	export_set_status(3, "Exporting...");
 	gDecodeLogPos = 0;
 	gExportLogPos = 0;
 
@@ -588,9 +612,19 @@ void poll_video_export()
 		if (gOptExportCleanup)
 			export_cleanup_temp_files();
 
-		gVideoExportProgress = 1.0f;
+		if (exitCode == 0)
+		{
+			gVideoExportProgress = 1.0f;
+			fprintf(stderr, "Export complete: %s\n", gOptExportFilename);
+			export_set_status(1, "Export complete: %s", gOptExportFilename);
+		}
+		else
+		{
+			gVideoExportProgress = 0.0f;
+			fprintf(stderr, "Export failed: %s\n", gOptExportFilename);
+			export_set_status(2, "Export failed (exit code %d): %s", exitCode, gOptExportFilename);
+		}
 		gVideoExportActive = false;
-		fprintf(stderr, "Export complete: %s\n", gOptExportFilename);
 	}
 }
 
@@ -603,4 +637,5 @@ void cancel_video_export()
 	}
 	gExportRunning = 0;
 	gVideoExportActive = false;
+	export_set_status(3, "Export cancelled");
 }
