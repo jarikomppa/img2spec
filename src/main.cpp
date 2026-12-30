@@ -1840,9 +1840,10 @@ int main(int aParamc, char**aParams)
 		// Undo/Redo keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z).
 		static bool s_histSkipNextNote = false;
 		bool histReqUndo = false, histReqRedo = false;
+		bool historyAvailable = !(gVideoMode && gKeyframesLoaded);
 		{
 			ImGuiIO& io = ImGui::GetIO();
-			if (!io.WantTextInput && io.KeyCtrl)
+			if (historyAvailable && !io.WantTextInput && io.KeyCtrl)
 			{
 				if (ImGui::IsKeyPressed(ImGuiKey_Z, false))
 				{
@@ -1897,10 +1898,13 @@ int main(int aParamc, char**aParams)
 			if (ImGui::BeginMenu("Edit"))
 			{
 				int undoCount = (int)s_undoStack.size() + (s_histPending ? 1 : 0);
-				if (ImGui::MenuItem("Undo", "Ctrl+Z", false, undoCount > 0)) histReqUndo = true;
-				if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !s_redoStack.empty())) histReqRedo = true;
+				if (ImGui::MenuItem("Undo", "Ctrl+Z", false, historyAvailable && undoCount > 0)) histReqUndo = true;
+				if (ImGui::MenuItem("Redo", "Ctrl+Y", false, historyAvailable && !s_redoStack.empty())) histReqRedo = true;
 				ImGui::Separator();
-				ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
+				if (historyAvailable)
+					ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
+				else
+					ImGui::TextDisabled("Undo/Redo off while keyframes are loaded");
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Window"))
@@ -2924,9 +2928,14 @@ int main(int aParamc, char**aParams)
 			s_histSkipNextNote = false;
 			history_set_baseline();
 		}
-		else if (gDirty)
+		else if (gDirty && !(gVideoMode && gKeyframesLoaded))
 		{
 			history_note_change();
+		}
+		else if (gDirty)
+		{
+			// Keyframe mode: edits belong to the current keyframe, not history.
+			s_histSkipNextNote = true;
 		}
 		if (s_histPending && SDL_GetTicks() - s_histLastEditTick >= kHistDebounceMs)
 			history_commit_pending();

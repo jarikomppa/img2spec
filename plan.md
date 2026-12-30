@@ -11,7 +11,9 @@
 
 ## P0. Баги и детерминизм
 
-- [ ] **Единый seedable RNG в libdither вместо `srand(time(NULL))`**
+- [x] **Единый seedable RNG в libdither вместо `srand(time(NULL))`**
+  (сделано: xorshift32 в `random.c`, `dither_rng_seed()`, `MonoDither.mSeed`,
+  тест `dither_determinism`)
   - Файлы: `src/libdither/random.c`, `dither_grid.c`, `dither_kallebach.c`,
     `dither_varerrdiff.c` (и все пути с `sigma`/`Noise`/`box_muller`).
   - Сделать локальный RNG (LCG/xorshift) с seed-параметром, не зависящим от
@@ -23,7 +25,8 @@
     Variable Error Diffusion, jitter дают одинаковый SHA-256 между запусками
     и не зависят от времени; видео-кадры без «замороженного» паттерна в
     пределах секунды.
-- [ ] **Undo/Redo и keyframes**
+- [x] **Undo/Redo и keyframes** — выбран вариант B: при загруженных keyframes
+  Undo/Redo отключены (меню Edit и Ctrl+Z), правки уходят в keyframe
   - `history_*` в `src/main.cpp` не знает о keyframes: в видео-режиме
     `Ctrl+Z` меняет live-stack, но не keyframe кадра.
   - Вариант A: включать keyframe-состояние (или ключи целиком) в историю.
