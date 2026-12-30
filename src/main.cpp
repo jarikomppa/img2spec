@@ -1065,44 +1065,16 @@ void pipe_loop()
 	fprintf(stderr, "DIAG: pipe_loop() device=%s res=%dx%d pipeRes=%dx%d\n",
 		gDevice ? gDevice->getname() : "NULL", dw, dh, gPipeWidth, gPipeHeight);
 
-	// Load keyframes if provided via --keys
+	// Load keyframes if provided via --keys. The shared loader sorts by
+	// frame and drops duplicate frames so step/interpolation lookups work
+	// regardless of entry order in the file.
 	bool hasKeys = false;
 	if (gPipeKeysPath[0])
 	{
-		// Parse keyframe file directly (not via sidecar path logic)
-		JSON_Value *kv = json_parse_file(gPipeKeysPath);
-		if (kv)
-		{
-			JSON_Object *ko = json_value_get_object(kv);
-			JSON_Array *karr = json_object_get_array(ko, "Keys");
-			if (karr)
-			{
-				int count = json_array_get_count(karr);
-				for (int i = 0; i < count && gKeyframeCount < KEYFRAME_MAX; i++)
-				{
-					JSON_Object *entry = json_array_get_object(karr, i);
-					int frame = (int)json_object_dotget_number(entry, "frame");
-
-					JSON_Value *snap = json_value_init_object();
-					JSON_Object *snapRoot = json_value_get_object(snap);
-					size_t fieldCount = json_object_get_count(entry);
-					for (size_t j = 0; j < fieldCount; j++)
-					{
-						const char *key = json_object_get_name(entry, j);
-						JSON_Value *val = json_object_get_value(entry, key);
-						if (strcmp(key, "frame") == 0) continue;
-						json_object_set_value(snapRoot, key, json_value_deep_copy(val));
-					}
-
-					gKeyframes[gKeyframeCount].frame = frame;
-					gKeyframes[gKeyframeCount].snapshot = snap;
-					gKeyframeCount++;
-				}
-				hasKeys = gKeyframeCount > 0;
-				fprintf(stderr, "DIAG: pipe_loop() loaded %d keyframes from %s\n", gKeyframeCount, gPipeKeysPath);
-			}
-			json_value_free(kv);
-		}
+		int loaded = keyframe_load_keys_file(gPipeKeysPath);
+		hasKeys = loaded > 0;
+		if (hasKeys)
+			fprintf(stderr, "DIAG: pipe_loop() loaded %d keyframes from %s\n", loaded, gPipeKeysPath);
 	}
 
 	{
@@ -1876,6 +1848,15 @@ int main(int aParamc, char**aParams)
 					{
 						start_video_export();
 					}
+					if (gVideoExportStatus[0])
+					{
+						ImVec4 col = (gVideoExportStatusKind == 2)
+							? ImVec4(1.0f, 0.45f, 0.45f, 1.0f)
+							: (gVideoExportStatusKind == 1)
+								? ImVec4(0.45f, 0.90f, 0.55f, 1.0f)
+								: ImVec4(0.80f, 0.80f, 0.80f, 1.0f);
+						ImGui::TextColored(col, "%s", gVideoExportStatus);
+					}
 				}
 			}
 			ImGui::End();
@@ -2200,34 +2181,9 @@ int main(int aParamc, char**aParams)
 					ImGui::SameLine();
 					if (ImGui::Button("Paste key"))
 					{
-						// Find existing key at current frame or insert new
-						int existingIdx = -1;
-						for (int i = 0; i < gKeyframeCount; i++)
-						{
-							if (gKeyframes[i].frame == gVideoCurrentFrame)
-							{
-								existingIdx = i;
-								break;
-							}
-						}
-						if (existingIdx >= 0)
-						{
-							// Replace snapshot
-							if (gKeyframes[existingIdx].snapshot)
-								json_value_free(gKeyframes[existingIdx].snapshot);
-							gKeyframes[existingIdx].snapshot = json_value_deep_copy(gKeyframeClipboard);
-						}
-						else
-						{
-							// Insert new keyframe
-							if (gKeyframeCount < KEYFRAME_MAX)
-							{
-								gKeyframes[gKeyframeCount].frame = gVideoCurrentFrame;
-								gKeyframes[gKeyframeCount].snapshot = json_value_deep_copy(gKeyframeClipboard);
-								gKeyframeCount++;
-							}
-						}
-						keyframe_mark_sidecar_dirty();
+						// Replace or insert at current frame (keeps sorted order)
+						keyframe_set_snapshot(gVideoCurrentFrame,
+							json_value_deep_copy(gKeyframeClipboard));
 						gKeyframeSuspendCapture = true;
 						keyframe_apply(gVideoCurrentFrame);
 						gKeyframeSuspendCapture = false;
@@ -2371,15 +2327,21 @@ int main(int aParamc, char**aParams)
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui::Render();
 
-        // Process pending frame load (outside ImGui render pass to avoid blocking the UI)
+        // Queue pending scrub request (outside ImGui render pass). The actual
+        // ffmpeg decode runs on the FrameLoader worker thread; completed
+        // frames are applied by poll_video_frame() without blocking the UI.
         if (gVideoPendingFrame >= 0)
         {
-            get_video_frame(gVideoPendingFrame);
+            request_video_frame(gVideoPendingFrame);
             gVideoPendingFrame = -1;
         }
+        poll_video_frame();
 
-        // Video playback: auto-advance frames at the video's FPS
-        if (gVideoMode && gVideoPlaying && !gVideoExportActive && !gExportRunning)
+        // Video playback: auto-advance frames at the video's FPS. Only issue
+        // the next request when the previous frame has arrived, so a slow
+        // decode slows playback instead of flooding/skipping frames.
+        if (gVideoMode && gVideoPlaying && !gVideoExportActive && !gExportRunning
+            && !gVideoRequestInFlight)
         {
             Uint32 now = SDL_GetTicks();
             Uint32 frameMs = (gVideoFps > 0.0) ? (Uint32)(1000.0 / gVideoFps) : 40;
@@ -2391,7 +2353,7 @@ int main(int aParamc, char**aParams)
                 if (gVideoExportOut >= 0 && gVideoExportOut < gVideoTotalFrames)
                     playEnd = gVideoExportOut;
                 if (next <= playEnd)
-                    get_video_frame(next);
+                    request_video_frame(next);
                 else
                     gVideoPlaying = false;
             }
@@ -2402,6 +2364,7 @@ int main(int aParamc, char**aParams)
 
     // Don't lose keyframe edits made within the debounce window (2.3)
     keyframe_flush_sidecar();
+    gFrameLoader.stop();
 
     // Cleanup
     if (!pipe_mode)
