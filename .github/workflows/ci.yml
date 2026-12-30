@@ -88,6 +88,8 @@ jobs:
         if: runner.os == 'macOS'
         run: ctest --test-dir build --output-on-failure
 
-      - name: Benchmark smoke (Linux)
+      - name: Benchmark smoke + regression gate (Linux)
         if: runner.os == 'Linux'
-        run: python3 tests/benchmark.py --exe build/img2spec_video --runs 1 --frames 4 --json build/benchmark.json
+        run: |
+          python3 tests/benchmark.py --exe build/img2spec_video --runs 1 --frames 4 --json build/benchmark.json
+          python3 tests/check_benchmark.py --json build/benchmark.json
