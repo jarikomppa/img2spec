@@ -308,33 +308,7 @@ public:
 
 		if (gOptZoomStyle == 1)
 		{
-			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(1, 1));
-			int i, j;
-			int cellht = 8 >> mOptCellSize;
-			int ymax = (gDevice->mYRes / 8) << mOptCellSize;
-			for (i = 0; i < ymax; i++)
-			{
-				for (j = 0; j < (gDevice->mXRes / 8); j++)
-				{
-					ImGui::Image(
-						(ImTextureID)tex,
-						ImVec2(8.0f * gOptZoom, (float)cellht * gOptZoom),
-						ImVec2((8 / 1024.0f) * (j + 0), (cellht / (float)gDevice->mYRes) * (i + 0) * (gDevice->mYRes / 512.0f)),
-						ImVec2((8 / 1024.0f) * (j + 1), (cellht / (float)gDevice->mYRes) * (i + 1) * (gDevice->mYRes / 512.0f)));
-
-					if (ImGui::IsItemHovered())
-					{
-						gHoverCellX = j;
-						gHoverCellY = i;
-						gHoverView = aWhich;
-					}
-					if (j != (gDevice->mXRes / 8) - 1)
-					{
-						ImGui::SameLine();
-					}
-				}
-			}
-			ImGui::PopStyleVar();
+			zoomed_cells_draw(tex, aWhich, false);
 		}
 		else
 		{

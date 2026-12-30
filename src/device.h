@@ -24,6 +24,61 @@ public:
 	virtual void attr_bitm() = 0;
 	virtual void options() = 0;
 	virtual void zoomed(int aWhich) = 0;
+	// Fast cell-grid zoomed view drawn through ImDrawList::AddImage with a
+	// single hover region (replaces hundreds of ImGui::Image widgets).
+	void zoomed_cells_draw(int tex, int aWhich, bool showTooltip)
+	{
+		int cellht = cell_height();
+		if (cellht < 1) cellht = 8;
+		int cellsX = mXRes / 8;
+		int cellsY = mYRes / cellht;
+		if (cellsX <= 0 || cellsY <= 0) return;
+		float zoom = (float)gOptZoom;
+		float gap = (gOptZoomStyle == 1) ? 1.0f : 0.0f;
+		float cw = 8.0f * zoom;
+		float ch = (float)cellht * zoom;
+		float totalW = cellsX * cw + (cellsX - 1) * gap;
+		float totalH = cellsY * ch + (cellsY - 1) * gap;
+		ImVec2 origin = ImGui::GetCursorScreenPos();
+		ImGui::InvisibleButton("##zoomed_grid", ImVec2(totalW, totalH));
+		bool hovered = ImGui::IsItemHovered();
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		float uvStepX = 8.0f / 1024.0f;
+		float uvStepY = ((float)cellht / (float)mYRes) * ((float)mYRes / 512.0f);
+		for (int i = 0; i < cellsY; i++)
+		{
+			float y0 = origin.y + i * (ch + gap);
+			float v0 = i * uvStepY;
+			float v1 = (i + 1) * uvStepY;
+			for (int j = 0; j < cellsX; j++)
+			{
+				float x0 = origin.x + j * (cw + gap);
+				dl->AddImage((ImTextureID)tex, ImVec2(x0, y0), ImVec2(x0 + cw, y0 + ch),
+					ImVec2(j * uvStepX, v0), ImVec2((j + 1) * uvStepX, v1));
+			}
+		}
+		if (hovered)
+		{
+			ImVec2 mp = ImGui::GetMousePos();
+			int j = (int)((mp.x - origin.x) / (cw + gap));
+			int i = (int)((mp.y - origin.y) / (ch + gap));
+			if (j < 0) j = 0;
+			if (j >= cellsX) j = cellsX - 1;
+			if (i < 0) i = 0;
+			if (i >= cellsY) i = cellsY - 1;
+			gHoverCellX = j;
+			gHoverCellY = i;
+			gHoverView = aWhich;
+			if (showTooltip)
+			{
+				ImGui::BeginTooltip();
+				char ibuf[512];
+				cell_inspect(j, i, aWhich, ibuf, sizeof(ibuf));
+				ImGui::TextUnformatted(ibuf);
+				ImGui::EndTooltip();
+			}
+		}
+	}
 	// Height in pixels of an attribute cell (8 / 4 / 2 / 1 depending on device
 	// options). Used by the cell inspector and hover tracking.
 	virtual int cell_height() { return 8; }

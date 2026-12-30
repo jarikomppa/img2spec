@@ -114,6 +114,7 @@ bool gOptShowResult = true;
 int gOptPreviewMode = 0; // 0 All, 1 Original, 2 Modified, 3 Result
 int gOptScrubSkip = 1;   // video scrub refresh every N-th frame (1 = every frame)
 int gOptTheme = 0;       // 0 Classic, 1 Dark, 2 Light
+float gOptUiScale = 1.0f; // UI + font scale for HiDPI (0.75 .. 2.0)
 int gOptKeyEase = 0;     // 0 linear, 1 smoothstep ease-in-out
 bool gWindowKeyframes = false;
 float gLastProcessMs = 0.0f;
@@ -821,6 +822,7 @@ void loadworkspace(char *aFilename = nullptr)
 				READCONFIG(gOptPreviewMode);
 				READCONFIG(gOptScrubSkip);
 				READCONFIG(gOptTheme);
+				READCONFIG(gOptUiScale);
 				READCONFIG(gWindowKeyframes);
 				READCONFIG(gOptKeyEase);
 				READCONFIG(gOptImagesDocked);
@@ -880,6 +882,7 @@ bool saveworkspace_to(const char *FileName)
 		WRITECONFIG(gOptPreviewMode);
 		WRITECONFIG(gOptScrubSkip);
 		WRITECONFIG(gOptTheme);
+		WRITECONFIG(gOptUiScale);
 		WRITECONFIG(gWindowKeyframes);
 	WRITECONFIG(gOptKeyEase);
 	WRITECONFIG(gOptImagesDocked);
@@ -1595,6 +1598,19 @@ static void update_hover_cell_from_item(int view)
 	gHoverView = view;
 }
 
+static void apply_ui_style()
+{
+	ImGuiStyle st = ImGuiStyle();
+	ImGui::GetStyle() = st;
+	if (gOptTheme == 1) ImGui::StyleColorsDark();
+	else if (gOptTheme == 2) ImGui::StyleColorsLight();
+	else ImGui::StyleColorsClassic();
+	if (gOptUiScale < 0.75f) gOptUiScale = 0.75f;
+	if (gOptUiScale > 2.0f) gOptUiScale = 2.0f;
+	ImGui::GetStyle().FontScaleMain = gOptUiScale;
+	ImGui::GetStyle().ScaleAllSizes(gOptUiScale);
+}
+
 // Build the default docking layout: previews in the centre, modifier stack on
 // the right, add/options on the left, histograms/attributes at the bottom.
 static void build_default_dock_layout(ImGuiID dockspace_id)
@@ -1875,9 +1891,7 @@ int main(int aParamc, char**aParams)
 			gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "imgui.ini");
 		io.IniFilename = s_iniPath.c_str();
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-		if (gOptTheme == 1) ImGui::StyleColorsDark();
-		else if (gOptTheme == 2) ImGui::StyleColorsLight();
-		else ImGui::StyleColorsClassic();
+		apply_ui_style();
 		ImGui_ImplSDL2_InitForOpenGL(window, glcontext);
 		ImGui_ImplOpenGL2_Init();
 
@@ -2361,11 +2375,10 @@ int main(int aParamc, char**aParams)
 				if (ImGui::Combo("Keep window topmost", &gOptTopmost, "Normal window\0Topmost window\0")) gDirty = 1;
 				{ bool t = (gOptAutosave != 0); if (ImGui::Checkbox("Autosave every 60 s", &t)) gOptAutosave = t ? 1 : 0; }
 				if (ImGui::Combo("UI theme", &gOptTheme, "Classic\0Dark\0Light\0"))
-				{
-					if (gOptTheme == 1) ImGui::StyleColorsDark();
-					else if (gOptTheme == 2) ImGui::StyleColorsLight();
-					else ImGui::StyleColorsClassic();
-				}
+					apply_ui_style();
+				if (ImGui::SliderFloat("UI scale", &gOptUiScale, 0.75f, 2.0f, "%.2fx"))
+					apply_ui_style();
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scales fonts and UI spacing (HiDPI); 1.00x = default");
 				if (ImGui::SliderInt("Video scrub frame skip", &gOptScrubSkip, 1, 8)) { if (gOptScrubSkip < 1) gOptScrubSkip = 1; }
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Refresh preview every N-th frame while dragging the timeline\n(1 = every frame, 3-4 = smoother on heavy modifier stacks)");
 			}

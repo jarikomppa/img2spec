@@ -109,16 +109,12 @@
     Keyframes, Config.gOptKeyEase).
   - Осталось: превью ключей/число модификаторов в списке, индикация
     «ключ изменён относительно live-состояния», отмена правок ключей.
-- [ ] **Кэширование окон**
-  - Сделано: `attr_bitm()` кэширует пересчёт/загрузку текстур по
-    `gImageEpoch` (ZX/ZX3x64/C64Hires).
-  - Осталось: Zoomed-окна (сейчас сотни `ImGui::Image` каждый кадр) —
-    заменить на `DrawList::AddImage`/кэш; заменить кастомный прогресс-бар
-    экспорта на `ProgressBar` (устаревший комментарий убрать).
-- [ ] **Темы/масштаб**
-  - Сделано: выбор темы Classic/Dark/Light в Options (Config.gOptTheme).
-  - Осталось: масштаб UI (HiDPI), сохранение размера окна; раскладка уже
-    хранится в imgui.ini в конфиг-каталоге.
+- [x] **Кэширование окон** — `attr_bitm()` кэширует текстуры по
+  `gImageEpoch`; Zoomed-окна рисуются одним `InvisibleButton` + `DrawList::AddImage`
+  (`Device::zoomed_cells_draw`, ZX/ZX3x64/ZXHalfTile/C64Hires/C64Multicolor).
+- [x] **Темы/масштаб** — тема Classic/Dark/Light и масштаб UI/шрифтов
+  0.75–2.0x в Options (Config.gOptTheme/gOptUiScale); раскладка хранится в
+  imgui.ini в конфиг-каталоге.
 
 ---
 
