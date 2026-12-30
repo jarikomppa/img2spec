@@ -1896,6 +1896,38 @@ int main(int aParamc, char**aParams)
 		return 0;
 	}
 
+	// Hidden cell inspector self-test (CTest cell_selftest); no window required.
+	for (int ai = 1; ai < aParamc; ai++)
+	{
+		if (aParams[ai] && strcmp(aParams[ai], "--cell-selftest") == 0)
+		{
+			clear_modifiers();
+			delete gDevice;
+			ZXSpectrumDevice *zx = new ZXSpectrumDevice;
+			gDevice = zx;
+			gDeviceId = 0;
+			zx->mOptCellSize = 0;
+			zx->mSpectrumAttributes[0] = (unsigned char)(3 | (4 << 3) | 64);
+			gBitmapOrig[0] = 0x0000C0;
+			gBitmapProc[0] = 0x00C000;
+			gBitmapSpec[0] = 0x000000;
+			char ibuf[512];
+			ibuf[0] = 0;
+			zx->cell_inspect(0, 0, 0, ibuf, sizeof(ibuf));
+			if (!strstr(ibuf, "attr 0x63") || !strstr(ibuf, "ink #") || !strstr(ibuf, "paper #"))
+			{
+				fprintf(stderr, "FAIL cell: unexpected inspect output: %s\n", ibuf);
+				return 1;
+			}
+			zx->mOptCellSize = 1;
+			if (zx->cell_height() != 4) { fprintf(stderr, "FAIL cell: cell_height != 4\n"); return 1; }
+			zx->cell_inspect(999, 0, 0, ibuf, sizeof(ibuf));
+			if (!strstr(ibuf, "Hover a cell")) { fprintf(stderr, "FAIL cell: invalid cell text\n"); return 1; }
+			fprintf(stderr, "PASS cell: inspector attributes and cell_height ok\n");
+			return 0;
+		}
+	}
+
 	// Hidden preset list self-test (CTest preset_selftest); no window required.
 	for (int ai = 1; ai < aParamc; ai++)
 	{
@@ -2676,8 +2708,20 @@ int main(int aParamc, char**aParams)
 					{
 						for (int i = 0; i < gKeyframeCount; i++)
 						{
-							char lbl[64];
-							snprintf(lbl, sizeof(lbl), "#%d  frame %d%s##kf%d", i, gKeyframes[i].frame,
+							char lbl[96];
+							int modCount = 0;
+							JSON_Object *kroot = gKeyframes[i].snapshot ? json_value_get_object(gKeyframes[i].snapshot) : NULL;
+							if (kroot)
+							{
+								char kpath[64];
+								while (modCount < 32)
+								{
+									snprintf(kpath, sizeof(kpath), "Stack.Item[%d]", modCount);
+									if (!json_object_dotget_object(kroot, kpath)) break;
+									modCount++;
+								}
+							}
+							snprintf(lbl, sizeof(lbl), "#%d  frame %d  mods=%d%s##kf%d", i, gKeyframes[i].frame, modCount,
 								(gKeyframes[i].frame == gVideoCurrentFrame) ? "  (current)" : "", i);
 							if (ImGui::Selectable(lbl, gKeyframes[i].frame == gVideoCurrentFrame, 0, ImVec2(0, 0)))
 								gVideoPendingFrame = gKeyframes[i].frame;
@@ -2710,6 +2754,27 @@ int main(int aParamc, char**aParams)
 					if (ImGui::Button("Recheck")) s_exportToolsState = -1;
 				}
 				ImGuiInputTextFlags flags = gVideoExportActive ? ImGuiInputTextFlags_ReadOnly : 0;
+				{
+					static int s_exportPreset = 0;
+					if (gVideoExportActive) ImGui::BeginDisabled();
+					if (ImGui::Combo("Preset", &s_exportPreset,
+						"Custom\0MP4 x1 CRF20\0MP4 x4 CRF17\0MKV x2 CRF18\0GIF x2\0"))
+					{
+						switch (s_exportPreset)
+						{
+						case 1: gOptExportFormat = 0; gOptExportEncoder = 2; gOptExportQuality = 20; gOptExportScale = 1; break;
+						case 2: gOptExportFormat = 0; gOptExportEncoder = 2; gOptExportQuality = 17; gOptExportScale = 4; break;
+						case 3: gOptExportFormat = 1; gOptExportEncoder = 2; gOptExportQuality = 18; gOptExportScale = 2; break;
+						case 4: gOptExportFormat = 2; gOptExportScale = 2; break;
+						default: break;
+						}
+						char *dot = strrchr(gOptExportFilename, '.');
+						if (dot) *dot = 0;
+						strcat(gOptExportFilename, ".");
+						strcat(gOptExportFilename, export_format_ext());
+					}
+					if (gVideoExportActive) ImGui::EndDisabled();
+				}
 				ImGui::InputText("Output file", gOptExportFilename, 1024, flags);
 				int maxFrame = (gVideoTotalFrames > 1) ? (gVideoTotalFrames - 1) : 0;
 				if (!gVideoExportActive && ImGui::Combo("Format", &gOptExportFormat,
