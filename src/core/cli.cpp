@@ -32,6 +32,15 @@ namespace core
 						opts.dump_png_dir = argv[++i];
 					else if (strcmp(name, "interpolate") == 0)
 						opts.interpolate = true;
+					else if (strcmp(name, "batch") == 0 && i + 2 < argc)
+					{
+						opts.batch_in = argv[++i];
+						opts.batch_out = argv[++i];
+					}
+					else if (strcmp(name, "batch-format") == 0 && i + 1 < argc)
+						opts.batch_format = argv[++i];
+					else if (strcmp(name, "preset") == 0 && i + 1 < argc)
+						opts.preset_path = argv[++i];
 					continue;
 				}
 
