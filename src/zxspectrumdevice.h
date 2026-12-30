@@ -667,6 +667,7 @@ public:
 		if (ImGui::Combo("Paper attribute", &mOptPaper, "Optimal\0Black\0Blue\0Red\0Purple\0Green\0Cyan\0Yellow\0White\0")) gDirty = 1;
 		if (ImGui::Combo("Ink color for empty cells", &mOptEmptyCellInkColor, "Black\0Blue\0Red\0Purple\0Green\0Cyan\0Yellow\0White\0")) gDirty = 1;
 		if (ImGui::Combo("Coversion mode", &mOptConversionMode, "Popular color\0Average - middle\0Average - median\0Average - dual median\0")) { gDirty = 1; }
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("Cell color selection:\nPopular color - most frequent palette pair\nAverage - cell average split by brightness (middle/median/dual median)");
 		if (mOptConversionMode != 0)
 		if (ImGui::SliderFloat("Pivot bias", &mOptPivotBias, 0, 1)) { gDirty = 1; }
 	}

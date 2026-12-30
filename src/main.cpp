@@ -111,6 +111,7 @@ bool gWindowHelp = false;
 bool gOptShowOriginal = true;
 bool gOptShowModified = true;
 bool gOptShowResult = true;
+int gOptPreviewMode = 0; // 0 All, 1 Original, 2 Modified, 3 Result
 bool gOptImagesDocked = true;
 int gOptTopmost = 0;
 int gOptZoom = 2;
@@ -124,6 +125,8 @@ char gUserConfigDir[MAX_PATH] = "";
 static char gUiStatus[256] = "";
 static int gUiStatusKind = 0;
 static Uint32 gUiStatusUntil = 0;
+static bool s_workspaceDirty = false;
+static bool s_quitRequested = false;
 static void ui_status_set(int kind, const char *fmt, ...)
 {
 	va_list args;
@@ -708,6 +711,7 @@ static void history_note_change()
 	s_histCurrent = cur;
 	s_histLastEditTick = SDL_GetTicks();
 	s_autosaveDirty = true;
+	s_workspaceDirty = true;
 }
 
 static void history_set_baseline()
@@ -729,6 +733,7 @@ static void history_apply(const std::string &state)
 	s_histReady = true;
 	s_histPending = false;
 	s_autosaveDirty = true;
+	s_workspaceDirty = true;
 	gDirty = 1;
 	gDirtyPic = 1;
 }
@@ -807,6 +812,7 @@ void loadworkspace(char *aFilename = nullptr)
 				READCONFIG(gOptShowOriginal);
 				READCONFIG(gOptShowModified);
 				READCONFIG(gOptShowResult);
+				READCONFIG(gOptPreviewMode);
 				READCONFIG(gOptImagesDocked);
 				READCONFIG(gOptTrackFile);
 				READCONFIG(gOptTopmost);
@@ -815,6 +821,8 @@ void loadworkspace(char *aFilename = nullptr)
 #undef READCONFIG
 				deserialize_snapshot_from_json(root);
 				history_reset();
+				s_workspaceDirty = false;
+				ui_status_set(1, "Workspace loaded: %s", platform::path_basename(FileName).c_str());
 				fprintf(stderr, "DIAG: loadworkspace() loaded, deviceId=%d\n", gDeviceId);
 			}
 			else
@@ -859,6 +867,7 @@ bool saveworkspace_to(const char *FileName)
 	WRITECONFIG(gOptShowOriginal);
 	WRITECONFIG(gOptShowModified);
 	WRITECONFIG(gOptShowResult);
+		WRITECONFIG(gOptPreviewMode);
 	WRITECONFIG(gOptImagesDocked);
 	WRITECONFIG(gOptTrackFile);
 	WRITECONFIG(gOptTopmost);
@@ -882,7 +891,13 @@ void saveworkspace()
                                        "All Files (" ALL_FILES ")\0" ALL_FILES "\0\0",
                                "isw")))
 	{
-		saveworkspace_to(FileName);
+		if (saveworkspace_to(FileName))
+		{
+			s_workspaceDirty = false;
+			ui_status_set(3, "Workspace saved");
+		}
+		else
+			ui_status_set(2, "Failed to save workspace");
 	}
 	gDirty = 1;
 	gDirtyPic = 1;
@@ -1882,7 +1897,10 @@ int main(int aParamc, char**aParams)
             if (event.type == SDL_QUIT)
             {
                 cancel_video_export();
-                done = true;
+                if (s_workspaceDirty)
+                    s_quitRequested = true;
+                else
+                    done = true;
             }
             if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)
                 gVideoPlaying = false;
@@ -1931,6 +1949,17 @@ int main(int aParamc, char**aParams)
 					if (io.KeyShift) histReqRedo = true; else histReqUndo = true;
 				}
 				if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) histReqRedo = true;
+			}
+			if (!io.WantTextInput && io.KeyCtrl)
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_S, false)) saveworkspace();
+				if (ImGui::IsKeyPressed(ImGuiKey_O, false)) loadworkspace();
+				if (ImGui::IsKeyPressed(ImGuiKey_E, false) && gVideoMode)
+				{
+					export_set_default_filename();
+					export_clamp_range();
+					gWindowExport = true;
+				}
 			}
 			if (gVideoMode && !io.WantTextInput && !io.KeyCtrl)
 			{
@@ -2525,23 +2554,28 @@ int main(int aParamc, char**aParams)
 		
 		ImGui::Begin("Image");
 
-		// Preview mode selector (M5): All (side-by-side) or a single view tab.
-		static int s_previewMode = 0;
+		// Preview mode selector (M5/P1): tab-styled buttons, persisted in Config.
 		{
 			ImGui::PushID("preview_modes");
 			const char *previewModes[] = { "All", "Original", "Modified", "Result" };
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f, 5.0f));
+			ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.26f, 0.45f, 0.78f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.32f, 0.52f, 0.85f, 1.0f));
 			for (int pi = 0; pi < 4; pi++)
 			{
 				if (pi) ImGui::SameLine();
-				if (ImGui::Selectable(previewModes[pi], s_previewMode == pi, 0,
-					ImVec2(ImGui::CalcTextSize(previewModes[pi]).x + 16.0f, 0.0f)))
-					s_previewMode = pi;
+				if (ImGui::Selectable(previewModes[pi], gOptPreviewMode == pi, 0,
+					ImVec2(ImGui::CalcTextSize(previewModes[pi]).x + 20.0f, 0.0f)))
+					gOptPreviewMode = pi;
 			}
+			ImGui::PopStyleColor(2);
+			ImGui::PopStyleVar();
 			ImGui::PopID();
 		}
-		bool showOrig = (s_previewMode == 0) ? (gOptShowOriginal != 0) : (s_previewMode == 1);
-		bool showMod = (s_previewMode == 0) ? (gOptShowModified != 0) : (s_previewMode == 2);
-		bool showRes = (s_previewMode == 0) ? (gOptShowResult != 0) : (s_previewMode == 3);
+		if (gOptPreviewMode < 0 || gOptPreviewMode > 3) gOptPreviewMode = 0;
+		bool showOrig = (gOptPreviewMode == 0) ? (gOptShowOriginal != 0) : (gOptPreviewMode == 1);
+		bool showMod = (gOptPreviewMode == 0) ? (gOptShowModified != 0) : (gOptPreviewMode == 2);
+		bool showRes = (gOptPreviewMode == 0) ? (gOptShowResult != 0) : (gOptPreviewMode == 3);
 
 		if (showOrig)
 		{
@@ -2602,7 +2636,7 @@ int main(int aParamc, char**aParams)
 
 		}
 
-		if (s_previewMode == 0)
+		if (gOptPreviewMode == 0)
 		{
 			ImGui::PushID("preview_visible");
 			ImGui::Checkbox("Original", &gOptShowOriginal); ImGui::SameLine();
@@ -3131,6 +3165,32 @@ int main(int aParamc, char**aParams)
 					s_autosaveLastTick = now;
 			}
 		}
+
+        // Unsaved changes prompt before quitting.
+        if (s_quitRequested)
+        {
+            s_quitRequested = false;
+            ImGui::OpenPopup("Unsaved changes##quit");
+        }
+        if (ImGui::BeginPopupModal("Unsaved changes##quit", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::TextUnformatted("The workspace has unsaved changes.");
+            if (ImGui::Button("Save"))
+            {
+                saveworkspace();
+                if (!s_workspaceDirty) { done = true; ImGui::CloseCurrentPopup(); }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Discard"))
+            {
+                done = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
 
         // Rendering
         glViewport(0, 0, (int)ImGui::GetIO().DisplaySize.x, (int)ImGui::GetIO().DisplaySize.y);

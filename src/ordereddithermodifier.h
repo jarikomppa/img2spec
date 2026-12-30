@@ -130,7 +130,7 @@ public:
 			if (mShowGallery)
 			{
 				int sel = mMatrix;
-				if (LD_PatternGallery(0, &sel, mCompare))
+				if (LD_PatternGallery(0, &sel, mCompare, mVarStep, mGradSize, mGradA, mGradB, mGradC))
 				{
 					mMatrix = sel;
 					gDirty = 1;
@@ -155,7 +155,9 @@ public:
 			complexsliderfloat("Jitter (sigma)", &mSigma, 0, 0.2f, 0, 0.001f);
 			complexsliderint("Jitter seed", &mSeed, 0, 9999, 0, 1);
 
-			if (ImGui::Combo("##Compare  ", &mCompare, LD_COMPARE_COMBO)) { gDirty = 1; } ImGui::SameLine();
+			if (ImGui::Combo("##Compare  ", &mCompare, LD_COMPARE_COMBO)) { gDirty = 1; }
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Color distance metric:\nLuminance, sRGB, Linear, HSV, LAB76/94/2000, CCIR, Tetrapal");
+			ImGui::SameLine();
 			if (ImGui::Button("-##compare")) { gDirty = 1; mCompare = (mCompare + LD_COMPARE_COUNT - 1) % LD_COMPARE_COUNT; } ImGui::SameLine();
 			if (ImGui::Button("+##compare")) { gDirty = 1; mCompare = (mCompare + LD_COMPARE_COUNT + 1) % LD_COMPARE_COUNT; } ImGui::SameLine();
 			if (ImGui::Button("Reset##compare     ")) { gDirty = 1; mCompare = 1; } ImGui::SameLine();

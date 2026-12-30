@@ -17,6 +17,9 @@ struct LDGalleryCache
 	int count;
 	int cols;
 	int rows;
+	int varStep;
+	int gradSize;
+	float gradA, gradB, gradC;
 	GLuint tex;
 };
 
@@ -122,7 +125,7 @@ static void LD_GalleryBuildMono(LDGalleryCache *c, unsigned char *pixels, int at
 	DitherImage_free(img);
 }
 
-static void LD_GalleryBuild(int kind, int compare)
+static void LD_GalleryBuild(int kind, int compare, int varStep, int gradSize, float ga, float gb, float gc)
 {
 	LDGalleryCache *c = &g_ldGalleryCache[kind];
 	if (c->tex)
@@ -133,6 +136,9 @@ static void LD_GalleryBuild(int kind, int compare)
 	memset(c, 0, sizeof(*c));
 	c->kind = kind;
 	c->compare = compare;
+	c->varStep = varStep;
+	c->gradSize = gradSize;
+	c->gradA = ga; c->gradB = gb; c->gradC = gc;
 	c->palCount = gDevice ? gDevice->palette_count() : 0;
 	strncpy(c->devName, gDevice ? gDevice->getname() : "", sizeof(c->devName) - 1);
 	c->count = (kind == 0) ? LD_ORDERED_COUNT : (kind == 1) ? LD_ERRDIFF_COUNT : 11;
@@ -173,7 +179,7 @@ static void LD_GalleryBuild(int kind, int compare)
 			memset(out, 0, (size_t)cellW * cellH * sizeof(int));
 			if (kind == 0)
 			{
-				OrderedDitherMatrix *m = LD_GetOrdered(i, 30, 8, 0.5, 0.5, 50.0);
+				OrderedDitherMatrix *m = LD_GetOrdered(i, varStep, gradSize, ga, gb, gc);
 				if (m)
 				{
 					ordered_dither_color(img, pal, m, out);
@@ -228,14 +234,17 @@ static void LD_GalleryBuild(int kind, int compare)
 }
 
 // Draws the gallery grid; returns true and writes *value when a cell is clicked.
-static bool LD_PatternGallery(int kind, int *value, int compare)
+static bool LD_PatternGallery(int kind, int *value, int compare,
+	int varStep = 30, int gradSize = 8, float ga = 0.5f, float gb = 0.5f, float gc = 50.0f)
 {
 	if (!gDevice) return false;
 	LDGalleryCache *c = &g_ldGalleryCache[kind];
-	if (c->tex == 0 || c->kind != kind || c->compare != compare ||
+	bool paramChanged = (kind == 0) && (c->varStep != varStep || c->gradSize != gradSize ||
+		c->gradA != ga || c->gradB != gb || c->gradC != gc);
+	if (c->tex == 0 || c->kind != kind || c->compare != compare || paramChanged ||
 		(kind != 2 && (c->palCount != gDevice->palette_count() ||
 		strncmp(c->devName, gDevice->getname(), sizeof(c->devName)) != 0)))
-		LD_GalleryBuild(kind, compare);
+		LD_GalleryBuild(kind, compare, varStep, gradSize, ga, gb, gc);
 	if (!c->tex) return false;
 
 	const float cellW = 64.0f, cellH = 40.0f;
