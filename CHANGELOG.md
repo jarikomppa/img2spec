@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — M0–M6 (foundation, performance, UI, release)
+
+### Infrastructure / performance (M0–M3)
+- Black-box golden/CLI compatibility tests, benchmark scripts, CI matrix (Windows/Linux/macOS), CMake presets, platform/process/video/CLI modules; async video preview (FrameLoader), keyframe correctness and range-key shifting (M0–M2)
+- Deterministic NoiseModifier LCG; libdither flat palette cache, SSE2 palette search, Riemersma address cache, ordered/errordiff precomputation; MinMax/Edge fast paths; ~1.8–4.6x faster processing (M3, `docs/m3-performance.md`)
+- Video pipeline benchmark (`tests/benchmark_video.py`)
+
+### UI / product (M4–M5)
+- ImGui upgraded to 1.93.2 docking branch (SDL2 + OpenGL2 backends); DockSpace layout with reset, dockable helper windows, rewritten Curve widget
+- Undo/Redo (snapshot-based, debounced), presets (file dialog + presets list in Modifiers panel), autosave/recover, preview modes (All/Original/Modified/Result), cell inspector window, dither galleries with thumbnails (ordered/errdiff/mono)
+- Scale/Position fix on the generated startup image; live status messages; user config dir for presets/autosave/imgui.ini
+
+### Fixes / tooling
+- Deterministic seedable PRNG in libdither (grid/kallebach/varerrdiff/noise/jitter) + `MonoDither.mSeed`
+- Undo/Redo disabled while keyframes are loaded; modifier Move up button; Add Modifiers button width fix; `--ui-smoke` ID-conflict test; preset/history selftests; release packaging (CPack) and release workflow (M6, `docs/m6-release.md`)
+
 ## 5.9 — GIF Export Progress & ETA
 
 ### Bug Fixes
