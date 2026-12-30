@@ -823,6 +823,7 @@ void loadworkspace(char *aFilename = nullptr)
 				READCONFIG(gOptScrubSkip);
 				READCONFIG(gOptTheme);
 				READCONFIG(gOptUiScale);
+				READCONFIG(gOptAutosave);
 				READCONFIG(gWindowKeyframes);
 				READCONFIG(gOptKeyEase);
 				READCONFIG(gOptImagesDocked);
@@ -883,6 +884,7 @@ bool saveworkspace_to(const char *FileName)
 		WRITECONFIG(gOptScrubSkip);
 		WRITECONFIG(gOptTheme);
 		WRITECONFIG(gOptUiScale);
+		WRITECONFIG(gOptAutosave);
 		WRITECONFIG(gWindowKeyframes);
 	WRITECONFIG(gOptKeyEase);
 	WRITECONFIG(gOptImagesDocked);
@@ -2543,6 +2545,7 @@ int main(int aParamc, char**aParams)
 					strcat(gOptExportFilename, ".");
 					strcat(gOptExportFilename, export_format_ext());
 				}
+				if (ImGui::IsItemHovered()) ImGui::SetTooltip("mp4/mkv: video + audio (AAC)\ngif: palettegen+paletteuse, no audio");
 				bool isGif = (gOptExportFormat == 2);
 				if (!isGif)
 				{
@@ -2639,18 +2642,9 @@ int main(int aParamc, char**aParams)
 					if (p < 0.0f) p = 0.0f;
 					if (p > 1.0f) p = 1.0f;
 					int pct = (int)(p * 100.0f);
-					// Custom progress bar (vendored ImGui has no ProgressBar):
-					// Dummy reserves the rect, DrawList fills it.
 					float barW = ImGui::GetContentRegionAvail().x;
 					if (barW < 50.0f) barW = 50.0f;
-					ImGui::Dummy(ImVec2(barW, 18.0f));
-					ImVec2 bMin = ImGui::GetItemRectMin();
-					ImVec2 bMax = ImGui::GetItemRectMax();
-					ImDrawList *bDraw = ImGui::GetWindowDrawList();
-					bDraw->AddRectFilled(bMin, bMax, 0xFF3A3A3A);
-					if (p > 0.0f)
-						bDraw->AddRectFilled(bMin, ImVec2(bMin.x + (bMax.x - bMin.x) * p, bMax.y), 0xFF3CA65C);
-					bDraw->AddRect(bMin, bMax, 0xFF808080);
+					ImGui::ProgressBar(p, ImVec2(barW, 18.0f));
 					// Elapsed + ETA from export start ticks
 					Uint32 elapsedMs = 0;
 					if (gExportStartTicks != 0)
