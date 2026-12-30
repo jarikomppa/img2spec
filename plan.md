@@ -109,9 +109,9 @@
     gWindowKeyframes).
   - Сделано также: easing интерполяции (Linear / Ease in-out, Config),
     число модификаторов в списке ключей, отмена/повтор правок ключей
-    (Undo key / Redo key, Ctrl+Z/Y в режиме keyframes).
-  - Осталось: превью ключей, индикация «ключ изменён относительно
-    live-состояния».
+    (Undo key / Redo key, Ctrl+Z/Y в режиме keyframes), индикация «live
+    state differs from keyframe» (предупреждение + * в списке).
+  - Осталось: превью ключей.
 - [x] **Кэширование окон** — `attr_bitm()` кэширует текстуры по
   `gImageEpoch`; Zoomed-окна рисуются одним `InvisibleButton` + `DrawList::AddImage`
   (`Device::zoomed_cells_draw`, ZX/ZX3x64/ZXHalfTile/C64Hires/C64Multicolor).
