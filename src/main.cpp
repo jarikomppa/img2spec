@@ -118,6 +118,22 @@ int gOptZoomStyle = 0;
 int gOptTrackFile = 1;
 int gDeviceId = 0;
 char gStartupCwd[MAX_PATH] = "";
+char gUserConfigDir[MAX_PATH] = "";
+// Transient status message shown in the main menu bar (M5/P0.4): kind 1=info,
+// 2=error, 3=success. Message expires after a few seconds.
+static char gUiStatus[256] = "";
+static int gUiStatusKind = 0;
+static Uint32 gUiStatusUntil = 0;
+static void ui_status_set(int kind, const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	std::vsnprintf(gUiStatus, sizeof(gUiStatus), fmt, args);
+	va_end(args);
+	gUiStatus[sizeof(gUiStatus) - 1] = 0;
+	gUiStatusKind = kind;
+	gUiStatusUntil = SDL_GetTicks() + 4000;
+}
 
 // Видео-режим
 bool gVideoMode = false;
@@ -637,7 +653,8 @@ static const Uint32 kAutosaveIntervalMs = 60000;
 
 static void autosave_path(char *out, size_t cap)
 {
-	_snprintf(out, cap, "%s" PATH_SEP "img2spec_autosave.isw", gStartupCwd);
+	_snprintf(out, cap, "%s" PATH_SEP "img2spec_autosave.isw",
+		gUserConfigDir[0] ? gUserConfigDir : gStartupCwd);
 }
 
 static std::string history_serialize()
@@ -895,7 +912,7 @@ void savepreset()
 
 static bool preset_dir_path(std::string &dir)
 {
-	dir = platform::path_join(gStartupCwd, "presets");
+	dir = platform::path_join(gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "presets");
 	return true;
 }
 
@@ -917,6 +934,7 @@ static bool loadpreset_file(const char *FileName)
 	if (!root_value)
 	{
 		fprintf(stderr, "DIAG: loadpreset() json_parse_file failed\n");
+		ui_status_set(2, "Failed to load preset: %s", platform::path_basename(FileName).c_str());
 		return false;
 	}
 	JSON_Object *root = json_value_get_object(root_value);
@@ -930,10 +948,14 @@ static bool loadpreset_file(const char *FileName)
 		gDirtyPic = 1;
 		history_note_change();
 		fprintf(stderr, "DIAG: loadpreset() loaded '%s'\n", FileName);
+		ui_status_set(1, "Preset loaded: %s", platform::path_basename(FileName).c_str());
 		ok = true;
 	}
 	else
+	{
 		fprintf(stderr, "DIAG: loadpreset() invalid preset file\n");
+		ui_status_set(2, "Invalid preset file: %s", platform::path_basename(FileName).c_str());
+	}
 	json_value_free(root_value);
 	return ok;
 }
@@ -996,6 +1018,10 @@ static bool preset_save_named(const char *name)
 	int rc = json_serialize_to_file_pretty(root_value, path.c_str());
 	json_value_free(root_value);
 	fprintf(stderr, "DIAG: preset_save_named() '%s' -> %s\n", safe, path.c_str());
+	if (rc == JSONSuccess)
+		ui_status_set(3, "Preset saved: %s", safe);
+	else
+		ui_status_set(2, "Failed to save preset: %s", safe);
 	return rc == JSONSuccess;
 }
 
@@ -1518,6 +1544,10 @@ int main(int aParamc, char**aParams)
 	SDL_SysWMinfo wminfo;
 
 	GetCurrentDirectoryA(MAX_PATH, gStartupCwd);
+	{
+		std::string cfg = platform::user_config_dir();
+		_snprintf(gUserConfigDir, sizeof(gUserConfigDir), "%s", cfg.c_str());
+	}
 
 #ifdef _WIN32
 	AddVectoredExceptionHandler(0, exportVectoredHandler);
@@ -1711,6 +1741,21 @@ int main(int aParamc, char**aParams)
 		}
 	}
 
+	// Hidden GUI smoke mode (--ui-smoke [--ui-smoke-frames N]): open the window,
+	// move a synthetic cursor across the viewport, run N frames and fail on
+	// ImGui ID conflicts. Used by CTest (skipped on headless systems).
+	bool uiSmoke = false;
+	int uiSmokeFrames = 40;
+	for (int ai = 1; ai < aParamc; ai++)
+	{
+		if (aParams[ai] && strcmp(aParams[ai], "--ui-smoke") == 0)
+			uiSmoke = true;
+		else if (aParams[ai] && strcmp(aParams[ai], "--ui-smoke-frames") == 0 && ai + 1 < aParamc)
+			uiSmokeFrames = atoi(aParams[++ai]);
+	}
+	int uiSmokeIdConflicts = 0;
+	int uiSmokeFrame = 0;
+
 	SDL_Window *window = 0;
 	SDL_GLContext glcontext = 0;
 	ImVec4 clear_color(114, 144, 154, 255);
@@ -1739,6 +1784,9 @@ int main(int aParamc, char**aParams)
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
 		ImGuiIO& io = ImGui::GetIO();
+		static std::string s_iniPath = platform::path_join(
+			gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "imgui.ini");
+		io.IniFilename = s_iniPath.c_str();
 		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 		ImGui::StyleColorsClassic();
 		ImGui_ImplSDL2_InitForOpenGL(window, glcontext);
@@ -1818,6 +1866,15 @@ int main(int aParamc, char**aParams)
 
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+        if (uiSmoke)
+        {
+            ImGuiIO& sio = ImGui::GetIO();
+            const int cols = 16, rows = 10;
+            int cell = uiSmokeFrame;
+            float fx = sio.DisplaySize.x * ((float)(cell % cols) + 0.5f) / (float)cols;
+            float fy = sio.DisplaySize.y * ((float)((cell / cols) % rows) + 0.5f) / (float)rows;
+            sio.AddMousePosEvent(fx, fy);
+        }
         ImGui::NewFrame();
 
         // Docking host covering the main viewport. Build a sensible default
@@ -1976,6 +2033,21 @@ int main(int aParamc, char**aParams)
 					if (ImGui::MenuItem("Reload automatically", 0, (bool*)&gOptTrackFile)) {};
 
 					ImGui::EndMenu();
+				}
+			}
+			// Transient status message on the right side of the menu bar.
+			if (gUiStatus[0] && (Sint32)(gUiStatusUntil - SDL_GetTicks()) > 0)
+			{
+				float tw = ImGui::CalcTextSize(gUiStatus).x;
+				float avail = ImGui::GetWindowWidth() - ImGui::GetCursorPosX() - tw - 16.0f;
+				if (avail > 0.0f)
+				{
+					ImGui::SameLine();
+					ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail);
+					ImVec4 col = (gUiStatusKind == 2) ? ImVec4(1.0f, 0.5f, 0.5f, 1.0f)
+						: (gUiStatusKind == 3) ? ImVec4(0.6f, 1.0f, 0.65f, 1.0f)
+						: ImVec4(0.85f, 0.85f, 0.85f, 1.0f);
+					ImGui::TextColored(col, "%s", gUiStatus);
 				}
 			}
 			ImGui::EndMainMenuBar();
@@ -2867,11 +2939,29 @@ int main(int aParamc, char**aParams)
 				loadpreset_file(p.c_str());
 			}
 			ImGui::SameLine();
-			if (ImGui::Button("Del") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
 			{
-				std::string p = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
-				platform::remove_file(p);
-				s_presetRefresh = true;
+				static int s_presetDelSel = -1;
+				static Uint32 s_presetDelTick = 0;
+				bool delArmed = (s_presetSel >= 0 && s_presetDelSel == s_presetSel &&
+					SDL_GetTicks() - s_presetDelTick < 3000);
+				if (ImGui::Button(delArmed ? "Confirm?" : "Del") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
+				{
+					if (delArmed)
+					{
+						std::string p = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
+						if (platform::remove_file(p))
+							ui_status_set(1, "Preset deleted: %s", s_presetList[s_presetSel].c_str());
+						else
+							ui_status_set(2, "Failed to delete preset");
+						s_presetDelSel = -1;
+						s_presetRefresh = true;
+					}
+					else
+					{
+						s_presetDelSel = s_presetSel;
+						s_presetDelTick = SDL_GetTicks();
+					}
+				}
 			}
 			ImGui::SameLine();
 			if (ImGui::Button("Refresh")) s_presetRefresh = true;
@@ -2989,6 +3079,16 @@ int main(int aParamc, char**aParams)
         glClearColor(clear_color.x, clear_color.y, clear_color.z, clear_color.w);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui::Render();
+        if (uiSmoke)
+        {
+            if (GImGui->DebugDrawIdConflictsId != 0 || GImGui->HoveredIdPreviousFrameItemCount > 1)
+            {
+                uiSmokeIdConflicts++;
+                if (uiSmokeIdConflicts <= 3)
+                    fprintf(stderr, "ui-smoke: ID conflict at frame %d (count=%d)\n",
+                        uiSmokeFrame, GImGui->HoveredIdPreviousFrameItemCount);
+            }
+        }
         ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
 
         // Queue pending scrub request (outside ImGui render pass). The actual
@@ -3027,11 +3127,25 @@ int main(int aParamc, char**aParams)
         }
 
         SDL_GL_SwapWindow(window);
+        if (uiSmoke)
+        {
+            uiSmokeFrame++;
+            if (uiSmokeFrame >= uiSmokeFrames)
+                done = true;
+        }
     }
 
     // Don't lose keyframe edits made within the debounce window (2.3)
     keyframe_flush_sidecar();
     gFrameLoader.stop();
+
+    if (uiSmoke)
+    {
+        if (uiSmokeIdConflicts > 0)
+            fprintf(stderr, "FAIL ui_smoke: %d ID conflict frame(s)\n", uiSmokeIdConflicts);
+        else
+            fprintf(stderr, "PASS ui_smoke: %d frames, no ID conflicts\n", uiSmokeFrame);
+    }
 
     // Cleanup
     if (!pipe_mode)
@@ -3044,5 +3158,7 @@ int main(int aParamc, char**aParams)
         SDL_Quit();
     }
 
+    if (uiSmoke && uiSmokeIdConflicts > 0)
+        return 2;
     return 0;
 }

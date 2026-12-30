@@ -34,7 +34,9 @@
     показывать пометку в меню Edit.
   - Проверка: selftest `--history-selftest` + сценарий в
     `tests/test_keyframes.py`.
-- [ ] **Пути пользовательских данных не в cwd**
+- [x] **Пути пользовательских данных не в cwd** (сделано:
+  `platform::user_config_dir()`, `IMG2SPEC_CONFIG_DIR` override; presets,
+  autosave, `imgui.ini`, crash log)
   - `presets/`, `img2spec_autosave.isw`, `imgui.ini`, `img2spec_crash.log`
     пишутся в каталог запуска; при read-only/Program Files молча не работают.
   - Ввести `platform::user_config_dir()`:
@@ -43,13 +45,16 @@
   - Для `imgui.ini` задать `io.IniFilename` в этом каталоге.
   - Проверка: запуск из read-only каталога; создание/загрузка пресета и
     автосейва работают.
-- [ ] **UI-фидбек на ошибки и подтверждения**
+- [x] **UI-фидбек на ошибки и подтверждения** (сделано: статус в меню-баре
+  для пресетов/ошибок, двухшаговое подтверждение Del; расширять по мере
+  надобности)
   - Статус-строка/toast для ошибок: save/load workspace, save/load preset,
     load image/video, ffmpeg not found, ошибки экспорта; сейчас только
     stderr.
   - Подтверждение удаления пресета (`Del`) и перезаписи файла.
   - Проверка: ошибки видны в UI, `preset_selftest`/`history_selftest` живы.
-- [ ] **Автотест GUI против конфликтов ImGui ID**
+- [x] **Автотест GUI против конфликтов ImGui ID** (сделано: `--ui-smoke`,
+  CTest `ui_smoke`, skip 77 без дисплея; проходит на legacy_v54.isw)
   - Скрытый `--ui-smoke --frames N`: открыть окно, прогнать N кадров,
     эмулировать наведение/клики по ключевым зонам (панель Image, режимы
     превью, Modifiers, Presets, галереи, Export), проверять `ImGui` asserts и

@@ -16,6 +16,11 @@ namespace platform
 	// Removes all regular files inside dir (non-recursive) and then removes
 	// the directory itself. Missing directories are ignored.
 	void remove_dir_files(const std::string& dir);
+	// Per-user configuration directory for presets/autosave/imgui.ini/crash log
+	// (IMG2SPEC_CONFIG_DIR override; %APPDATA%\img2spec; ~/.config/img2spec;
+	// ~/Library/Application Support/img2spec). Falls back to cwd if it cannot
+	// be created.
+	std::string user_config_dir();
 	std::string self_executable_path();
 	void sleep_ms(int ms);
 	// Switches stdin/stdout to binary mode on platforms that need it.
