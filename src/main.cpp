@@ -1603,6 +1603,20 @@ static void update_hover_cell_from_item(int view)
 	gHoverView = view;
 }
 
+// True when the live Device+Stack state differs from the keyframe at frame.
+static bool keyframe_live_differs_from_key(int frame)
+{
+	int idx = keyframe_find_exact(frame);
+	if (idx < 0 || !gKeyframes[idx].snapshot) return false;
+	build_applystack();
+	JSON_Value *live = json_value_init_object();
+	if (!live) return false;
+	serialize_snapshot_to_json(json_value_get_object(live));
+	int eq = json_value_equals(live, gKeyframes[idx].snapshot);
+	json_value_free(live);
+	return eq == 0;
+}
+
 static void apply_ui_style()
 {
 	ImGuiStyle st = ImGuiStyle();
@@ -2722,6 +2736,9 @@ int main(int aParamc, char**aParams)
 				else
 				{
 					ImGui::Text("%d key%s, current frame %d", gKeyframeCount, gKeyframeCount == 1 ? "" : "s", gVideoCurrentFrame);
+					bool liveDiffers = keyframe_live_differs_from_key(gVideoCurrentFrame);
+					if (liveDiffers)
+						ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Live state differs from the keyframe at this frame");
 					if (ImGui::Button("Add / Update"))
 					{
 						gKeyframeSuspendCapture = true;
@@ -2781,8 +2798,9 @@ int main(int aParamc, char**aParams)
 									modCount++;
 								}
 							}
-							snprintf(lbl, sizeof(lbl), "#%d  frame %d  mods=%d%s##kf%d", i, gKeyframes[i].frame, modCount,
-								(gKeyframes[i].frame == gVideoCurrentFrame) ? "  (current)" : "", i);
+							snprintf(lbl, sizeof(lbl), "#%d  frame %d  mods=%d%s%s##kf%d", i, gKeyframes[i].frame, modCount,
+								(gKeyframes[i].frame == gVideoCurrentFrame) ? "  (current)" : "",
+								(gKeyframes[i].frame == gVideoCurrentFrame && liveDiffers) ? " *" : "", i);
 							if (ImGui::Selectable(lbl, gKeyframes[i].frame == gVideoCurrentFrame, 0, ImVec2(0, 0)))
 								gVideoPendingFrame = gKeyframes[i].frame;
 						}
