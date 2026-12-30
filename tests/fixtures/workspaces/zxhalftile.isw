@@ -1,0 +1,20 @@
+{
+  "About": {
+    "WhatIsThis": "Image Spectrumizer 5.9 workspace file",
+    "Magic": "0x50534D49",
+    "Version": 4
+  },
+  "Config": {
+    "gDeviceId": 2
+  },
+  "Device": {
+    "Name": "ZXHalfTile",
+    "mOptTileType": 0,
+    "mOptBright": 0.723,
+    "mOptCellSize": 0,
+    "mOptScreenOrder": 1,
+    "mOptWidthCells": 32,
+    "mOptHeightCells": 24
+  },
+  "Stack": {}
+}

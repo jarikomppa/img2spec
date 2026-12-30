@@ -1,0 +1,188 @@
+{
+    "About": {
+        "WhatIsThis": "Image Spectrumizer 5.4 workspace file",
+        "Magic": "0x50534D49",
+        "Version": 4
+    },
+    "Config": {
+        "gWindowAbout": 0,
+        "gWindowAttribBitmap": 1,
+        "gWindowHelp": 0,
+        "gWindowHistograms": 0,
+        "gWindowModifierPalette": 1,
+        "gWindowOptions": 1,
+        "gWindowZoomedOutput": 1,
+        "gWindowZoomedModified": 0,
+        "gWindowZoomedInput": 0,
+        "gOptShowOriginal": 1,
+        "gOptShowModified": 1,
+        "gOptShowResult": 1,
+        "gOptImagesDocked": 1,
+        "gOptTrackFile": 1,
+        "gOptTopmost": 0,
+        "gDeviceId": 0
+    },
+    "Device": {
+        "Name": "ZXSpectrum",
+        "mOptAttribOrder": 0,
+        "mOptBright": 0.723000,
+        "mOptPaper": 0,
+        "mOptCellSize": 0,
+        "mOptScreenOrder": 0,
+        "mOptWidthCells": 32,
+        "mOptHeightCells": 24,
+        "mOptConversionMode": 0,
+        "mOptPivotBias": 1,
+        "mOptEmptyCellInkColor": 0
+    },
+    "Stack": {
+        "Item[0]": {
+            "Name": "ScalePos",
+            "Type": 1,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mX": -17,
+            "mY": -9,
+            "mHQ": 0,
+            "mScale": 0.540000
+        },
+        "Item[1]": {
+            "Name": "Curve",
+            "Type": 14,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mPoints[0]": {
+                "x": 0,
+                "y": 0.010000
+            },
+            "mPoints[1]": {
+                "x": 0.126667,
+                "y": 0.170000
+            },
+            "mPoints[2]": {
+                "x": 0.368333,
+                "y": 0.390000
+            },
+            "mPoints[3]": {
+                "x": 0.540000,
+                "y": 0.655000
+            },
+            "mPoints[4]": {
+                "x": 0.706667,
+                "y": 0.915000
+            },
+            "mPoints[5]": {
+                "x": 0.836667,
+                "y": 0.935000
+            },
+            "mPoints[6]": {
+                "x": 1,
+                "y": 1
+            },
+            "mPoints[7]": {
+                "x": -1,
+                "y": 0
+            },
+            "mPoints[8]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[9]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[10]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[11]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[12]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[13]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[14]": {
+                "x": 0,
+                "y": 0
+            },
+            "mPoints[15]": {
+                "x": 0,
+                "y": 0
+            }
+        },
+        "Item[2]": {
+            "Name": "Quantize",
+            "Type": 12,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mV": 0.378000,
+            "mLevels": 3,
+            "mScale": -0.219000,
+            "mNudge": -0.383000,
+            "mRange": 1.543000
+        },
+        "Item[3]": {
+            "Name": "OrderedDither",
+            "Type": 6,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mV": 0.898000,
+            "mXOfs": 1,
+            "mYOfs": 1,
+            "mMatrix": 0
+        },
+        "Item[4]": {
+            "Name": "Contrast",
+            "Type": 8,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mC": 3.397000,
+            "mB": -0.917000,
+            "mP": 0.749000
+        },
+        "Item[5]": {
+            "Name": "HSV",
+            "Type": 4,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mH": 0,
+            "mS": -0.219000,
+            "mV": -0.173000
+        },
+        "Item[6]": {
+            "Name": "Edge",
+            "Type": 10,
+            "mEnabled": 1,
+            "mR_en": 1,
+            "mG_en": 1,
+            "mB_en": 1,
+            "mV": 0.403000,
+            "mThreshold": 1.240000,
+            "mDirectional": 1,
+            "mSeparate": 1,
+            "mAntialias": 1,
+            "mDirection": 0.418000,
+            "mFillColor[0]": 1,
+            "mFillColor[1]": 0.619608,
+            "mFillColor[2]": 0
+        }
+    }
+}

@@ -1,0 +1,24 @@
+{
+  "About": {
+    "WhatIsThis": "Image Spectrumizer 5.9 workspace file",
+    "Magic": "0x50534D49",
+    "Version": 4
+  },
+  "Config": {
+    "gDeviceId": 0
+  },
+  "Device": {
+    "Name": "ZXSpectrum",
+    "mOptAttribOrder": 0,
+    "mOptBright": 0.723,
+    "mOptPaper": 0,
+    "mOptCellSize": 0,
+    "mOptScreenOrder": 1,
+    "mOptWidthCells": 32,
+    "mOptHeightCells": 24,
+    "mOptConversionMode": 0,
+    "mOptPivotBias": 1,
+    "mOptEmptyCellInkColor": 0
+  },
+  "Stack": {}
+}

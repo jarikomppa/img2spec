@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "baselines": {
+    "win32": {
+      "png": {
+        "bytes": 2759,
+        "sha256": "d1567d1b0a016c3186f5d48ffe5b9888700462fd2e7dfda381780e8573cc1042"
+      },
+      "h": {
+        "bytes": 28083,
+        "sha256": "e6c8bc994fafc6c7d20b30517490ba1bda7e79ff0bee59b5c75ccefeafd88d35"
+      },
+      "inc": {
+        "bytes": 64516,
+        "sha256": "f33c066f2da138fc1ce4bd19c46e33a1a7cc62872a08287ce74248677cdebd47"
+      },
+      "scr": {
+        "bytes": 6912,
+        "sha256": "b054f3e0f31e87523512581ff0fee9a7155d9589a483733dfe119cb4a6cbf41d"
+      }
+    }
+  }
+}
