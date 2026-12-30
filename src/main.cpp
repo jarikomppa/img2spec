@@ -39,7 +39,10 @@ Still, if you find it useful, great!
 #include "platform/common.h"
 
 #include "imgui.h"
-#include "imgui_impl_sdl.h"
+#include "imgui_impl_sdl2.h"
+#include "imgui_impl_opengl2.h"
+#include "imgui_internal.h"
+#include "imgui_user.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -528,6 +531,7 @@ void deserialize_snapshot_from_json(JSON_Object *root)
 		default: gDevice = new ZXSpectrumDevice; break;
 		}
 		gDevice->readOptions(root);
+		gDeviceId = deviceId;
 	}
 
 	// Stack
@@ -575,6 +579,125 @@ void deserialize_snapshot_from_json(JSON_Object *root)
 		sprintf(path, "Stack.Item[%d]", number);
 		item = json_object_dotget_object(root, path);
 	}
+}
+
+// ---------- Undo/Redo history (M4) ----------
+// Snapshots serialize Device + Stack (same format as the .isw / keyframe
+// snapshot helpers). Edits are debounced: a burst of slider drags produces a
+// single undo step once the user stops changing values for ~500 ms.
+static std::vector<std::string> s_undoStack;
+static std::vector<std::string> s_redoStack;
+static std::string s_histCurrent;
+static std::string s_histPendingBase;
+static bool s_histReady = false;
+static bool s_histPending = false;
+static Uint32 s_histLastEditTick = 0;
+static const size_t kHistMax = 64;
+static const Uint32 kHistDebounceMs = 500;
+
+static std::string history_serialize()
+{
+	build_applystack();
+	JSON_Value *v = json_value_init_object();
+	if (!v) return std::string();
+	serialize_snapshot_to_json(json_value_get_object(v));
+	char *s = json_serialize_to_string(v);
+	std::string out = s ? s : "";
+	if (s) json_free_serialized_string(s);
+	json_value_free(v);
+	return out;
+}
+
+static void history_reset()
+{
+	s_undoStack.clear();
+	s_redoStack.clear();
+	s_histPending = false;
+	s_histCurrent = history_serialize();
+	s_histReady = true;
+}
+
+static void history_commit_pending()
+{
+	if (!s_histPending) return;
+	s_histPending = false;
+	s_undoStack.push_back(s_histPendingBase);
+	if (s_undoStack.size() > kHistMax)
+		s_undoStack.erase(s_undoStack.begin());
+	s_redoStack.clear();
+}
+
+static void history_note_change()
+{
+	std::string cur = history_serialize();
+	if (!s_histReady)
+	{
+		s_histReady = true;
+		s_histCurrent = cur;
+		return;
+	}
+	if (cur == s_histCurrent) return;
+	if (!s_histPending)
+	{
+		s_histPending = true;
+		s_histPendingBase = s_histCurrent;
+	}
+	s_histCurrent = cur;
+	s_histLastEditTick = SDL_GetTicks();
+}
+
+static void history_set_baseline()
+{
+	s_histCurrent = history_serialize();
+	s_histPending = false;
+	s_histReady = true;
+}
+
+static void history_apply(const std::string &state)
+{
+	JSON_Value *v = json_parse_string(state.c_str());
+	if (!v) return;
+	JSON_Object *o = json_value_get_object(v);
+	if (o)
+		deserialize_snapshot_from_json(o);
+	json_value_free(v);
+	s_histCurrent = state;
+	s_histReady = true;
+	s_histPending = false;
+	gDirty = 1;
+	gDirtyPic = 1;
+}
+
+static bool history_can_undo()
+{
+	return s_histPending || !s_undoStack.empty();
+}
+
+static bool history_can_redo()
+{
+	return !s_redoStack.empty();
+}
+
+static void history_undo()
+{
+	history_commit_pending();
+	if (s_undoStack.empty()) return;
+	s_redoStack.push_back(s_histCurrent);
+	std::string prev = s_undoStack.back();
+	s_undoStack.pop_back();
+	history_apply(prev);
+}
+
+static void history_redo()
+{
+	history_commit_pending();
+	if (s_redoStack.empty()) return;
+	s_undoStack.push_back(s_histCurrent);
+	if (s_undoStack.size() > kHistMax)
+		s_undoStack.erase(s_undoStack.begin());
+	std::string next = s_redoStack.back();
+	s_redoStack.pop_back();
+	history_apply(next);
 }
 
 void loadworkspace(char *aFilename = nullptr)
@@ -625,6 +748,7 @@ void loadworkspace(char *aFilename = nullptr)
 #pragma warning(default:4244; default:4800)
 #undef READCONFIG
 				deserialize_snapshot_from_json(root);
+				history_reset();
 				fprintf(stderr, "DIAG: loadworkspace() loaded, deviceId=%d\n", gDeviceId);
 			}
 			else
@@ -688,6 +812,55 @@ void saveworkspace()
 	}
 	gDirty = 1;
 	gDirtyPic = 1;
+}
+
+// Snapshots / presets (M4): save and load Device + Stack only, without window
+// layout or other Config settings. Same JSON schema as .isw/keyframe snapshots.
+void savepreset()
+{
+	const char *FileName = saveDialog("Save preset",
+		"Image Spectrumizer preset (*.json)\0*.json\0"
+		"All Files (" ALL_FILES ")\0" ALL_FILES "\0\0",
+		"json");
+	if (!FileName) return;
+	JSON_Value *root_value = json_value_init_object();
+	JSON_Object *root = json_value_get_object(root_value);
+	json_object_dotset_string(root, "About.WhatIsThis", "Image Spectrumizer " VERSION " preset file");
+	json_object_dotset_string(root, "About.Magic", "0x50534D49");
+	json_object_dotset_number(root, "About.Version", 4);
+	build_applystack();
+	serialize_snapshot_to_json(root);
+	json_serialize_to_file_pretty(root_value, FileName);
+	json_value_free(root_value);
+	fprintf(stderr, "DIAG: savepreset() wrote '%s'\n", FileName);
+}
+
+void loadpreset()
+{
+	const char *FileName = openDialog("Load preset",
+		"Image Spectrumizer preset (*.json)\0*.json\0"
+		"All Files (" ALL_FILES ")\0" ALL_FILES "\0\0");
+	if (!FileName) return;
+	JSON_Value *root_value = json_parse_file(FileName);
+	if (!root_value)
+	{
+		fprintf(stderr, "DIAG: loadpreset() json_parse_file failed\n");
+		return;
+	}
+	JSON_Object *root = json_value_get_object(root_value);
+	const char *magic = root ? json_object_dotget_string(root, "About.Magic") : NULL;
+	double ver = root ? json_object_dotget_number(root, "About.Version") : 0.0;
+	if (magic && strcmp(magic, "0x50534D49") == 0 && ver == 4)
+	{
+		deserialize_snapshot_from_json(root);
+		gDirty = 1;
+		gDirtyPic = 1;
+		history_note_change();
+		fprintf(stderr, "DIAG: loadpreset() loaded '%s'\n", FileName);
+	}
+	else
+		fprintf(stderr, "DIAG: loadpreset() invalid preset file\n");
+	json_value_free(root_value);
 }
 
 char * mystrdup(char * aString)
@@ -1161,6 +1334,34 @@ void pipe_loop()
 	gSourceImageData = 0;
 }
 
+// Build the default docking layout: previews in the centre, modifier stack on
+// the right, add/options on the left, histograms/attributes at the bottom.
+static void build_default_dock_layout(ImGuiID dockspace_id)
+{
+	ImGuiViewport* vp = ImGui::GetMainViewport();
+	ImVec2 dsSize = vp->WorkSize;
+	if (dsSize.x < 200.0f || dsSize.y < 200.0f)
+		dsSize = ImVec2(1600.0f, 800.0f);
+	ImGui::DockBuilderRemoveNode(dockspace_id);
+	ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
+	ImGui::DockBuilderSetNodeSize(dockspace_id, dsSize);
+	ImGuiID dock_main = dockspace_id;
+	ImGuiID dock_left = ImGui::DockBuilderSplitNode(dock_main, ImGuiDir_Left, 0.17f, NULL, &dock_main);
+	ImGuiID dock_right = ImGui::DockBuilderSplitNode(dock_main, ImGuiDir_Right, 0.34f, NULL, &dock_main);
+	ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dock_main, ImGuiDir_Down, 0.26f, NULL, &dock_main);
+	ImGui::DockBuilderDockWindow("Image", dock_main);
+	ImGui::DockBuilderDockWindow("Zoomed output", dock_main);
+	ImGui::DockBuilderDockWindow("Zoomed modified", dock_main);
+	ImGui::DockBuilderDockWindow("Zoomed input", dock_main);
+	ImGui::DockBuilderDockWindow("Modifiers", dock_right);
+	ImGui::DockBuilderDockWindow("Export video", dock_right);
+	ImGui::DockBuilderDockWindow("Add Modifiers", dock_left);
+	ImGui::DockBuilderDockWindow("Options", dock_left);
+	ImGui::DockBuilderDockWindow("Attrib/bitmap", dock_bottom);
+	ImGui::DockBuilderDockWindow("Histograms", dock_bottom);
+	ImGui::DockBuilderFinish(dockspace_id);
+}
+
 int main(int aParamc, char**aParams)
 {
 	SDL_SysWMinfo wminfo;
@@ -1249,6 +1450,63 @@ int main(int aParamc, char**aParams)
 		return 0;
 	}
 
+	// Hidden Undo/Redo self-test (CTest history_selftest); no window required.
+	for (int ai = 1; ai < aParamc; ai++)
+	{
+		if (aParams[ai] && strcmp(aParams[ai], "--history-selftest") == 0)
+		{
+			clear_modifiers();
+			delete gDevice;
+			gDevice = new ZXSpectrumDevice;
+			gDeviceId = 0;
+			history_reset();
+			auto fail = [](const char *msg, int a, int b) -> int
+			{
+				fprintf(stderr, "FAIL history: %s (got %d, expected %d)\n", msg, a, b);
+				return 1;
+			};
+			RGBModifier *rgb = new RGBModifier;
+			rgb->mR = 0.25f;
+			addModifier(rgb);
+			gDirty = 1;
+			history_note_change();
+			history_commit_pending();
+			if (s_undoStack.size() != 1) return fail("undo count after add", (int)s_undoStack.size(), 1);
+			rgb->mR = 0.75f;
+			gDirty = 1;
+			history_note_change();
+			history_commit_pending();
+			if (s_undoStack.size() != 2) return fail("undo count after edit", (int)s_undoStack.size(), 2);
+			// undo edit: back to 0.25
+			history_undo();
+			RGBModifier *r1 = dynamic_cast<RGBModifier*>(gModifierRoot);
+			if (!r1) return fail("stack after undo", 0, 1);
+			if (fabs(r1->mR - 0.25f) > 1e-4f) return fail("mR after undo1", (int)(r1->mR * 1000), 250);
+			if (s_redoStack.size() != 1) return fail("redo count after undo1", (int)s_redoStack.size(), 1);
+			// undo add: empty stack
+			history_undo();
+			if (gModifierRoot != 0) return fail("stack after undo2", 1, 0);
+			// redo add then redo edit: 0.75
+			history_redo();
+			history_redo();
+			RGBModifier *r2 = dynamic_cast<RGBModifier*>(gModifierRoot);
+			if (!r2) return fail("stack after redo", 0, 1);
+			if (fabs(r2->mR - 0.75f) > 1e-4f) return fail("mR after redo2", (int)(r2->mR * 1000), 750);
+			// debounced burst of edits -> single undo step
+			size_t before = s_undoStack.size();
+			r2->mR = 0.10f; history_note_change();
+			r2->mR = 0.20f; history_note_change();
+			r2->mR = 0.30f; history_note_change();
+			history_commit_pending();
+			if (s_undoStack.size() != before + 1) return fail("debounced burst undo count", (int)s_undoStack.size(), (int)before + 1);
+			history_undo();
+			RGBModifier *r3 = dynamic_cast<RGBModifier*>(gModifierRoot);
+			if (!r3 || fabs(r3->mR - 0.75f) > 1e-4f) return fail("mR after burst undo", r3 ? (int)(r3->mR * 1000) : -1, 750);
+			fprintf(stderr, "PASS history: undo/redo and debounced burst ok\n");
+			return 0;
+		}
+	}
+
 	SDL_Window *window = 0;
 	SDL_GLContext glcontext = 0;
 	ImVec4 clear_color(114, 144, 154, 255);
@@ -1273,8 +1531,14 @@ int main(int aParamc, char**aParams)
 		glcontext = SDL_GL_CreateContext(window);
 		SDL_VERSION(&wminfo.version);
 		SDL_GetWindowWMInfo(window, &wminfo);
-		// Setup ImGui binding
-		ImGui_ImplSdl_Init(window);
+		// Setup ImGui binding (SDL2 + OpenGL2 fixed pipeline, docking branch)
+		IMGUI_CHECKVERSION();
+		ImGui::CreateContext();
+		ImGuiIO& io = ImGui::GetIO();
+		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+		ImGui::StyleColorsClassic();
+		ImGui_ImplSDL2_InitForOpenGL(window, glcontext);
+		ImGui_ImplOpenGL2_Init();
 
 	glGenTextures(1, &gTextureOrig);
 	glBindTexture(GL_TEXTURE_2D, gTextureOrig);
@@ -1338,7 +1602,7 @@ int main(int aParamc, char**aParams)
 		SDL_Event event;
         while (SDL_PollEvent(&event))
         {
-            ImGui_ImplSdl_ProcessEvent(&event);
+            ImGui_ImplSDL2_ProcessEvent(&event);
             if (event.type == SDL_QUIT)
             {
                 cancel_video_export();
@@ -1348,8 +1612,41 @@ int main(int aParamc, char**aParams)
                 gVideoPlaying = false;
         }
 
-        ImGui_ImplSdl_NewFrame(window);
-		//ImGui::ShowTestWindow();
+        ImGui_ImplOpenGL2_NewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        ImGui::NewFrame();
+
+        // Docking host covering the main viewport. Build a sensible default
+        // layout on first run (no saved dockspace node yet) or on request.
+        static ImGuiID s_dockSpaceId = 0;
+        static bool s_dockLayoutPending = false;
+        if (s_dockSpaceId == 0)
+        {
+            s_dockSpaceId = ImHashStr("img2spec_dockspace");
+            if (ImGui::DockBuilderGetNode(s_dockSpaceId) == NULL)
+                s_dockLayoutPending = true;
+        }
+        if (s_dockLayoutPending)
+        {
+            s_dockLayoutPending = false;
+            build_default_dock_layout(s_dockSpaceId);
+        }
+        ImGui::DockSpaceOverViewport(s_dockSpaceId, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);
+
+		// Undo/Redo keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z).
+		static bool s_histSkipNextNote = false;
+		bool histReqUndo = false, histReqRedo = false;
+		{
+			ImGuiIO& io = ImGui::GetIO();
+			if (!io.WantTextInput && io.KeyCtrl)
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_Z, false))
+				{
+					if (io.KeyShift) histReqRedo = true; else histReqUndo = true;
+				}
+				if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) histReqRedo = true;
+			}
+		}
 
 		if (ImGui::BeginMainMenuBar())
 		{
@@ -1370,6 +1667,9 @@ int main(int aParamc, char**aParams)
 				ImGui::Separator();
 				if (ImGui::MenuItem("Save workspace")) { saveworkspace(); }
 				ImGui::Separator();
+				if (ImGui::MenuItem("Load preset...")) { loadpreset(); }
+				if (ImGui::MenuItem("Save preset...")) { savepreset(); }
+				ImGui::Separator();
 				if (ImGui::MenuItem("Export .png")) { savepng(); }
 				if (ImGui::MenuItem("Export .scr (binary)")) { savescr(); }
 				if (ImGui::MenuItem("Export .h")) { saveh(); }
@@ -1381,6 +1681,15 @@ int main(int aParamc, char**aParams)
 					export_clamp_range();
 					gWindowExport = true;
 				}
+				ImGui::EndMenu();
+			}
+			if (ImGui::BeginMenu("Edit"))
+			{
+				int undoCount = (int)s_undoStack.size() + (s_histPending ? 1 : 0);
+				if (ImGui::MenuItem("Undo", "Ctrl+Z", false, undoCount > 0)) histReqUndo = true;
+				if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !s_redoStack.empty())) histReqRedo = true;
+				ImGui::Separator();
+				ImGui::Text("History: %d undo, %d redo", undoCount, (int)s_redoStack.size());
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Window"))
@@ -1396,6 +1705,8 @@ int main(int aParamc, char**aParams)
 				if (ImGui::MenuItem("Zoomed input", 0, &gWindowZoomedInput)) {}
 				ImGui::Separator();
 				if (ImGui::MenuItem("Options", 0, &gWindowOptions)) {}
+				ImGui::Separator();
+				if (ImGui::MenuItem("Reset layout")) { s_dockLayoutPending = true; }
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Modifier"))
@@ -1454,9 +1765,14 @@ int main(int aParamc, char**aParams)
 			ImGui::EndMainMenuBar();
 		}
 
+		if (histReqUndo)
+			history_undo();
+		else if (histReqRedo)
+			history_redo();
+
 		if (gWindowModifierPalette)
 		{
-			if (ImGui::Begin("Add Modifiers", &gWindowModifierPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Add Modifiers", &gWindowModifierPalette))
 			{
 				if (ImGui::Button("Scale/Position", ImVec2(-1, 0))) { addModifier(new ScalePosModifier); }
 				ImGui::Separator();
@@ -1485,7 +1801,7 @@ int main(int aParamc, char**aParams)
 		if (gWindowAbout)
 		{
 			ImGui::SetNextWindowSize(ImVec2(420, 420));
-			if (ImGui::Begin("About Image Spectrumizer " VERSION, &gWindowAbout, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("About Image Spectrumizer " VERSION, &gWindowAbout))
 			{
 				ImGui::TextWrapped(
 					"Image Spectrumizer " VERSION "\n"
@@ -1541,7 +1857,7 @@ int main(int aParamc, char**aParams)
 		if (gWindowHelp)
 		{
 			ImGui::SetNextWindowSize(ImVec2(520, 400));
-			if (ImGui::Begin("Halp!", &gWindowHelp, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Halp!", &gWindowHelp))
 			{
 				ImGui::TextWrapped(
 					"Tips:\n"
@@ -1628,7 +1944,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowOptions)
 		{
-			if (ImGui::Begin("Options", &gWindowOptions, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Options", &gWindowOptions))
 			{
 				int gDirtyPreOpt = gDirty;
 				gDevice->options();
@@ -1649,7 +1965,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowAttribBitmap)
 		{
-			if (ImGui::Begin("Attrib/bitmap", &gWindowAttribBitmap, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Attrib/bitmap", &gWindowAttribBitmap))
 			{
 				gDevice->attr_bitm();
 			}
@@ -1658,7 +1974,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowZoomedOutput)
 		{
-			if (ImGui::Begin("Zoomed output", &gWindowZoomedOutput, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Zoomed output", &gWindowZoomedOutput))
 			{
 				gDevice->zoomed(0);
 			}
@@ -1667,7 +1983,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowZoomedModified)
 		{
-			if (ImGui::Begin("Zoomed modified", &gWindowZoomedModified, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Zoomed modified", &gWindowZoomedModified))
 			{
 				gDevice->zoomed(1);
 			}
@@ -1676,7 +1992,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowZoomedInput)
 		{
-			if (ImGui::Begin("Zoomed input", &gWindowZoomedInput, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Zoomed input", &gWindowZoomedInput))
 			{
 				gDevice->zoomed(2);
 			}
@@ -1685,7 +2001,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowHistograms)
 		{
-			if (ImGui::Begin("Histograms", &gWindowHistograms, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Histograms", &gWindowHistograms))
 			{
 				// Compute once per processed image; reuse while bitmaps are unchanged (2.5)
 				if (!gHistCacheValid)
@@ -1713,8 +2029,7 @@ int main(int aParamc, char**aParams)
 
 		if (gWindowExport && gVideoMode)
 		{
-			if (ImGui::Begin("Export video", &gWindowExport,
-				ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize))
+			if (ImGui::Begin("Export video", &gWindowExport))
 			{
 				ImGuiInputTextFlags flags = gVideoExportActive ? ImGuiInputTextFlags_ReadOnly : 0;
 				ImGui::InputText("Output file", gOptExportFilename, 1024, flags);
@@ -1874,17 +2189,7 @@ int main(int aParamc, char**aParams)
 			ImGui::End();
 		}
 		
-		if (gOptImagesDocked)
-		{
-			//ImGui::SetNextWindowSize(ImVec2(828, 512));
-			//ImGui::Begin("Image", 0, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
-			ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x * 0.55f, ImGui::GetIO().DisplaySize.y-32));
-			ImGui::Begin("Image", 0, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
-		}
-		else
-		{
-			ImGui::Begin("Image", 0, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize);
-		}
+		ImGui::Begin("Image");
 	
 
 		if (gOptShowOriginal)
@@ -1899,7 +2204,7 @@ int main(int aParamc, char**aParams)
 				float focus_y = ImGui::GetMousePos().y - tex_screen_pos.y - focus_sz * 0.5f; if (focus_y < 0.0f) focus_y = 0.0f; else if (focus_y > gDevice->mYRes - focus_sz) focus_y = gDevice->mYRes - focus_sz;
 				ImVec2 uv0 = ImVec2((focus_x) / 1024.0f, (focus_y) / 512.0f);
 				ImVec2 uv1 = ImVec2((focus_x + focus_sz) / 1024.0f, (focus_y + focus_sz) / 512.0f);
-				ImGui::Image((ImTextureID)gTextureOrig, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
+				ImGui::ImageWithBg((ImTextureID)gTextureOrig, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
 				ImGui::EndTooltip();
 			}
 			if (gOptShowModified || gOptShowResult) { ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine(); }
@@ -1917,7 +2222,7 @@ int main(int aParamc, char**aParams)
 				float focus_y = ImGui::GetMousePos().y - tex_screen_pos.y - focus_sz * 0.5f; if (focus_y < 0.0f) focus_y = 0.0f; else if (focus_y > gDevice->mYRes - focus_sz) focus_y = gDevice->mYRes - focus_sz;
 				ImVec2 uv0 = ImVec2((focus_x) / 1024.0f, (focus_y) / 512.0f);
 				ImVec2 uv1 = ImVec2((focus_x + focus_sz) / 1024.0f, (focus_y + focus_sz) / 512.0f);
-				ImGui::Image((ImTextureID)gTextureProc, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
+				ImGui::ImageWithBg((ImTextureID)gTextureProc, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
 				ImGui::EndTooltip();
 			}
 			if (gOptShowResult) { ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine(); }
@@ -1935,7 +2240,7 @@ int main(int aParamc, char**aParams)
 				float focus_y = ImGui::GetMousePos().y - tex_screen_pos.y - focus_sz * 0.5f; if (focus_y < 0.0f) focus_y = 0.0f; else if (focus_y > gDevice->mYRes - focus_sz) focus_y = gDevice->mYRes - focus_sz;
 				ImVec2 uv0 = ImVec2((focus_x) / 1024.0f, (focus_y) / 512.0f);
 				ImVec2 uv1 = ImVec2((focus_x + focus_sz) / 1024.0f, (focus_y + focus_sz) / 512.0f);
-				ImGui::Image((ImTextureID)gTextureSpec, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
+				ImGui::ImageWithBg((ImTextureID)gTextureSpec, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
 				ImGui::EndTooltip();
 			}
 
@@ -1945,8 +2250,7 @@ int main(int aParamc, char**aParams)
 
 		ImGui::Checkbox("Original", &gOptShowOriginal); ImGui::SameLine();
 		ImGui::Checkbox("Modified", &gOptShowModified); ImGui::SameLine();
-		ImGui::Checkbox("Result", &gOptShowResult); ImGui::SameLine();
-		ImGui::Checkbox("Dock images", &gOptImagesDocked);
+		ImGui::Checkbox("Result", &gOptShowResult);
 
 		if (gVideoMode)
 		{
@@ -2269,22 +2573,18 @@ int main(int aParamc, char**aParams)
 
 		}
 
-		if (!gOptImagesDocked)
-		{
-			ImGui::End();
-
-//			ImGui::SetNextWindowSize(ImVec2(828, 400));
-//			ImGui::Begin("Modifiers", 0, ImGuiWindowFlags_NoResize);
-			ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x * 0.55f, ImGui::GetIO().DisplaySize.y-32));
-			ImGui::Begin("Modifiers", 0, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize);
-		}
-		ImGui::BeginChild("Mod");
-		int gDirtyPreUI = gDirty;
-		modifier_ui();
-		ImGui::EndChild();
 		ImGui::End();
 
-		// Auto-capture: if modifier UI changed gDirty from 0→1 in video mode
+		int gDirtyPreUI = gDirty;
+		if (ImGui::Begin("Modifiers"))
+		{
+			ImGui::BeginChild("Mod");
+			modifier_ui();
+			ImGui::EndChild();
+		}
+		ImGui::End();
+
+		// Auto-capture: if modifier UI changed gDirty from 0->1 in video mode
 		if (gVideoMode && gKeyframesLoaded && !gKeyframeSuspendCapture
 			&& gDirty == 1 && gDirtyPreUI == 0)
 		{
@@ -2308,6 +2608,19 @@ int main(int aParamc, char**aParams)
 
 		if (gVideoExportActive)
 			poll_video_export();
+
+		// Undo/Redo history: record debounced edits from UI/menu changes.
+		if (s_histSkipNextNote)
+		{
+			s_histSkipNextNote = false;
+			history_set_baseline();
+		}
+		else if (gDirty)
+		{
+			history_note_change();
+		}
+		if (s_histPending && SDL_GetTicks() - s_histLastEditTick >= kHistDebounceMs)
+			history_commit_pending();
 
 		if (gDirty)
 		{
@@ -2338,6 +2651,7 @@ int main(int aParamc, char**aParams)
         glClearColor(clear_color.x, clear_color.y, clear_color.z, clear_color.w);
         glClear(GL_COLOR_BUFFER_BIT);
         ImGui::Render();
+        ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
 
         // Queue pending scrub request (outside ImGui render pass). The actual
         // ffmpeg decode runs on the FrameLoader worker thread; completed
@@ -2347,7 +2661,10 @@ int main(int aParamc, char**aParams)
             request_video_frame(gVideoPendingFrame);
             gVideoPendingFrame = -1;
         }
+        bool dirtyBeforePoll = (gDirty != 0);
         poll_video_frame();
+        if (!dirtyBeforePoll && gDirty)
+            s_histSkipNextNote = true;  // frame/keyframe apply, not a user edit
 
         // Video playback: auto-advance frames at the video's FPS. Only issue
         // the next request when the previous frame has arrived, so a slow
@@ -2381,7 +2698,9 @@ int main(int aParamc, char**aParams)
     // Cleanup
     if (!pipe_mode)
     {
-        ImGui_ImplSdl_Shutdown();
+        ImGui_ImplOpenGL2_Shutdown();
+        ImGui_ImplSDL2_Shutdown();
+        ImGui::DestroyContext();
         SDL_GL_DeleteContext(glcontext);  
         SDL_DestroyWindow(window);
         SDL_Quit();

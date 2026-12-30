@@ -171,7 +171,7 @@ public:
 
 		if (!mOnce)
 		{
-			ImGui::OpenNextNode(1);
+			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 			mOnce = 1;
 		}
 
