@@ -199,7 +199,9 @@ include(CTest)
 if (BUILD_TESTING)
     add_test(NAME history_selftest
             COMMAND $<TARGET_FILE:img2spec_video> --history-selftest)
-    set_tests_properties(history_selftest PROPERTIES TIMEOUT 60)
+    add_test(NAME preset_selftest
+            COMMAND $<TARGET_FILE:img2spec_video> --preset-selftest)
+    set_tests_properties(history_selftest preset_selftest PROPERTIES TIMEOUT 60)
     if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.12")
         find_package(Python3 COMPONENTS Interpreter)
         set(TEST_PYTHON "${Python3_EXECUTABLE}")
