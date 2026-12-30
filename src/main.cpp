@@ -1026,6 +1026,20 @@ void generateimg()
 		}
 	}
 
+	// Keep the generated image as the source image for modifiers that
+	// resample from gSourceImageData (ScalePos), matching the loaded-image
+	// path. Without this Scale/Position had no effect on the startup fractal.
+	if (!gSourceImageData || gSourceImageX != gDevice->mXRes || gSourceImageY != gDevice->mYRes)
+	{
+		if (gSourceImageData)
+			stbi_image_free(gSourceImageData);
+		gSourceImageData = (unsigned int *)malloc((size_t)gDevice->mXRes * (size_t)gDevice->mYRes * 4);
+	}
+	gSourceImageX = gDevice->mXRes;
+	gSourceImageY = gDevice->mYRes;
+	if (gSourceImageData)
+		memcpy(gSourceImageData, gBitmapOrig, (size_t)gDevice->mXRes * (size_t)gDevice->mYRes * 4);
+
 	update_texture(gTextureOrig, gBitmapOrig);
 	gDirty = 1;
 	gDirtyPic = 1;
@@ -2600,7 +2614,9 @@ int main(int aParamc, char**aParams)
 
 		if (gDirtyPic && !gVideoMode)
 		{
-			if (gSourceImageData)
+			// Loaded images are reloaded from disk (fresh source pixels);
+			// the startup fractal is regenerated and re-registered as source.
+			if (gSourceImageName && gSourceImageData)
 				loadimg(gSourceImageName);
 			else
 				generateimg();
