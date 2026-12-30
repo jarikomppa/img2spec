@@ -20,9 +20,9 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-On a headless Linux machine wrap CTest in `xvfb-run -a`, because the legacy
-one-shot CLI still creates a hidden SDL/OpenGL window before parsing export
-flags. The `--pipe` tests themselves do not touch SDL/OpenGL.
+Starting with M1, `--pipe` and one-shot CLI exports parse arguments and run
+without initializing SDL/OpenGL, so Linux CI can run CTest without `xvfb-run`.
+Only the interactive GUI path creates a window and GL context.
 
 ## Test suites
 

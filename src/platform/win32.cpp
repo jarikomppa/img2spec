@@ -1,7 +1,7 @@
 #include "win32.h"
 
 #include <windows.h>
-#include <SDL.h>
+#include "platform.h"
 
 int getFileDate(char *aFilename) {
     FILETIME ft;
@@ -10,7 +10,7 @@ int getFileDate(char *aFilename) {
     while (f == 0 && iters < 16) {
         f = CreateFileA(aFilename, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
         if (!f)
-            SDL_Delay(20);
+            platform::sleep_ms(20);
         iters++;
     }
     if (f) {

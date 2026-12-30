@@ -45,9 +45,16 @@ Still, if you find it useful, great!
 #include <stdlib.h>
 #include <math.h>
 #include <algorithm>
+#include <string>
+#include <vector>
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include <SDL_opengl.h>
+
+#include "platform/platform.h"
+#include "platform/process.h"
+#include "core/cli.h"
+#include "core/convert.h"
 
 #include "parson/parson.h"
 
@@ -187,7 +194,8 @@ char gPipeDumpScrDir[MAX_PATH] = "";  // --dump-scr dir for --pipe mode
 char gPipeDumpPngDir[MAX_PATH] = "";  // --dump-png dir for --pipe mode
 
 // Texture handles
-GLuint gTextureOrig, gTextureProc, gTextureSpec, gTextureAttr, gTextureAttr2, gTextureBitm; 
+GLuint gTextureOrig, gTextureProc, gTextureSpec, gTextureAttr, gTextureAttr2, gTextureBitm;
+bool gGlTextureReady = false;  // true only after GUI initializes SDL/OpenGL
 
 // Bitmaps for the textures
 unsigned int gBitmapOrig[1024 * 512];
@@ -268,6 +276,10 @@ Device *gDevice = 0;
 
 void update_texture(GLuint aTexture, unsigned int *aBitmap)
 {
+	// One-shot CLI and pipe mode do not create an OpenGL context; texture
+	// uploads are a GUI-only concern.
+	if (!gGlTextureReady)
+		return;
 	glBindTexture(GL_TEXTURE_2D, aTexture);
 	//glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1024, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLvoid*)aBitmap);
 	glTexSubImage2D(
@@ -284,43 +296,17 @@ void update_texture(GLuint aTexture, unsigned int *aBitmap)
 
 void bitmap_to_float(unsigned int *aBitmap)
 {
-	int i;
-	for (i = 0; i < gDevice->mXRes * gDevice->mYRes; i++)
-	{
-		int c = aBitmap[i];
-		int r = (c >> 16) & 0xff;
-		int g = (c >> 8) & 0xff;
-		int b = (c >> 0) & 0xff;
-
-		gBitmapProcFloat[i * 3 + 0] = r * (1.0f / 255.0f);
-		gBitmapProcFloat[i * 3 + 1] = g * (1.0f / 255.0f);
-		gBitmapProcFloat[i * 3 + 2] = b * (1.0f / 255.0f);
-	}
+	core::bitmap_to_float(gDevice->mXRes * gDevice->mYRes, aBitmap, gBitmapProcFloat);
 }
 
 int float_to_color(float aR, float aG, float aB)
 {
-	aR = (aR < 0) ? 0 : (aR > 1) ? 1 : aR;
-	aG = (aG < 0) ? 0 : (aG > 1) ? 1 : aG;
-	aB = (aB < 0) ? 0 : (aB > 1) ? 1 : aB;
-
-	// Inputs are clamped to [0,1] above, so truncation equals floor() here (2.2)
-	return ((int)(aR * 255) << 16) |
-		   ((int)(aG * 255) << 8) |
-		   ((int)(aB * 255) << 0);
+	return core::float_to_color(aR, aG, aB);
 }
 
 void float_to_bitmap()
 {
-	int i;
-	for (i = 0; i < gDevice->mXRes * gDevice->mYRes; i++)
-	{
-		float r = gBitmapProcFloat[i * 3 + 0];
-		float g = gBitmapProcFloat[i * 3 + 1];
-		float b = gBitmapProcFloat[i * 3 + 2];
-
-		gBitmapProc[i] = float_to_color(r, g, b) | 0xff000000;
-	}
+	core::float_to_bitmap(gDevice->mXRes * gDevice->mYRes, gBitmapProcFloat, gBitmapProc);
 }
 
 void modifier_ui()
@@ -449,10 +435,7 @@ void process_image()
 
 int mix(int a, int b)
 {
-	int red = (((a >> 0) & 0xff) + ((b >> 0) & 0xff)) / 2;
-	int green = (((a >> 8) & 0xff) + ((b >> 8) & 0xff)) / 2;
-	int blue = (((a >> 16) & 0xff) + ((b >> 16) & 0xff)) / 2;
-	return ((red << 0) | (green << 8) | (blue << 16));
+	return core::mix_color(a, b);
 }
 
 
@@ -748,7 +731,7 @@ unsigned int *loadscr(char *aFilename)
 	return data;
 }
 
-void loadimg(char *aFilename = nullptr)
+bool loadimg(char *aFilename = nullptr)
 {
     const char *FileName;
 
@@ -773,7 +756,7 @@ void loadimg(char *aFilename = nullptr)
 	{
 		FILE *f = fopen(FileName, "rb");
 		if (!f)
-			return;
+			return false;
 		fseek(f, 0, SEEK_END);
 		int len = ftell(f);
 		fclose(f);
@@ -787,7 +770,7 @@ void loadimg(char *aFilename = nullptr)
 		{
 			data = (unsigned int*)stbi_load(name, &x, &y, &n, 4);
 			if (data == 0)
-				SDL_Delay(20);
+				platform::sleep_ms(20);
 			iters++;
 		}
 
@@ -801,7 +784,8 @@ void loadimg(char *aFilename = nullptr)
 			}
 			else
 			{
-				return;
+				delete[] name;
+				return false;
 			}
 		}
 
@@ -831,9 +815,13 @@ void loadimg(char *aFilename = nullptr)
 		update_texture(gTextureOrig, gBitmapOrig);
 		
 		gSourceImageDate = getFileDate(gSourceImageName);
+		gDirty = 1;
+		gDirtyPic = 1;
+		return true;
 	}
 	gDirty = 1;
 	gDirtyPic = 1;
+	return false;
 }
 
 void generateimg()
@@ -1015,81 +1003,6 @@ void measurecrap()
 }
 */
 
-#ifdef _WIN32
-static FILE *_popen_no_window(const char *cmd, const char *mode)
-{
-	HANDLE hRead = NULL, hWrite = NULL;
-	SECURITY_ATTRIBUTES sa = {sizeof(sa), NULL, TRUE};
-	if (!CreatePipe(&hRead, &hWrite, &sa, 0))
-		return NULL;
-	SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
-
-	STARTUPINFOA si = {0};
-	si.cb = sizeof(si);
-	si.dwFlags = STARTF_USESTDHANDLES;
-	si.hStdOutput = hWrite;
-	si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-	// Give the child NUL stdin instead of inheriting the console: ffmpeg would
-	// otherwise poll for interactive commands ('q') and may never exit,
-	// leaking a zombie process per spawned decode.
-	HANDLE hStdin = CreateFileA("NUL", GENERIC_READ,
-		FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
-	BOOL haveNulStdin = (hStdin != INVALID_HANDLE_VALUE);
-	si.hStdInput = haveNulStdin ? hStdin : GetStdHandle(STD_INPUT_HANDLE);
-
-	char cmdline[4096];
-	_snprintf(cmdline, sizeof(cmdline), "cmd.exe /c \"%s\"", cmd);
-
-	PROCESS_INFORMATION pi = {0};
-	if (!CreateProcessA(NULL, cmdline, NULL, NULL, TRUE,
-		CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
-	{
-		if (haveNulStdin) CloseHandle(hStdin);
-		CloseHandle(hRead); CloseHandle(hWrite);
-		return NULL;
-	}
-	CloseHandle(hWrite);
-	if (haveNulStdin) CloseHandle(hStdin); // child keeps its own dup
-	CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
-
-	int fd = _open_osfhandle((intptr_t)hRead, _O_BINARY);
-	if (fd < 0) { CloseHandle(hRead); return NULL; }
-	FILE *f = _fdopen(fd, mode);
-	if (!f) { _close(fd); return NULL; }
-	return f;
-}
-#endif
-
-char *run_pipe(const char *cmd)
-{
-#ifdef _WIN32
-	FILE *f = _popen_no_window(cmd, "rt");
-#else
-	FILE *f = popen(cmd, "r");
-#endif
-	if (!f) return 0;
-	static char buf[4096];
-	buf[0] = 0;
-	// Read the full output (may span multiple lines for combined queries, 2.4)
-	size_t used = 0;
-	while (used + 2 < sizeof(buf) && fgets(buf + used, (int)(sizeof(buf) - used), f))
-		used = strlen(buf);
-#ifdef _WIN32
-	// NOTE: fclose, not _pclose: the stream comes from _open_osfhandle+_fdopen,
-	// not _popen. _pclose leaks one CRT fd per call here (fd table exhausts
-	// at 512 -> decoding dies after ~500 frames). fclose releases the fd.
-	fclose(f);
-#else
-	pclose(f);
-#endif
-	if (buf[0] == 0) return 0;
-	// trim newline
-	size_t len = strlen(buf);
-	while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
-		buf[--len] = 0;
-	return buf;
-}
-
 // Forward declarations for keyframe functions (defined after load_video)
 static void keyframe_clear();
 static void keyframe_load_sidecar();
@@ -1109,11 +1022,7 @@ static void pipe_ensure_dir(const char *path)
 {
 	if (!path || !path[0])
 		return;
-#ifdef _WIN32
-	CreateDirectoryA(path, NULL);
-#else
-	mkdir(path, 0755);
-#endif
+	platform::ensure_dir(path);
 }
 
 // Save one processed frame: raw device dump (frame%06d.<dumpext>) and/or PNG.
@@ -1203,10 +1112,7 @@ void pipe_loop()
 		fprintf(stderr, "DIAG: pipe_loop() modifier count = %d\n", mc);
 	}
 
-#ifdef _WIN32
-	_setmode(_fileno(stdin), _O_BINARY);
-	_setmode(_fileno(stdout), _O_BINARY);
-#endif
+	platform::set_binary_stdio();
 
 	// Large buffer for stdin (read frames from decoder), default stdout (fflush per frame)
 	setvbuf(stdin, NULL, _IOFBF, 16 * 1024 * 1024);
@@ -1228,15 +1134,7 @@ void pipe_loop()
 		gSourceImageX = sw;
 		gSourceImageY = sh;
 		if (gSourceImageData)
-		{
-			for (int i = 0; i < spixels; i++)
-			{
-				int r = buf[i * 3 + 0];
-				int g = buf[i * 3 + 1];
-				int b = buf[i * 3 + 2];
-				gSourceImageData[i] = r | (g << 8) | (b << 16) | 0xff000000;
-			}
-		}
+			core::rgb24_to_word(spixels, buf, gSourceImageData);
 
 		// Copy center-clipped version into device buffer
 		for (int y = 0; y < dh; y++)
@@ -1269,14 +1167,7 @@ void pipe_loop()
 		gDirtyPic = 0;
 
 		// Build RGBA output buffer: one fwrite + fflush per frame
-		for (int i = 0; i < dpixels; i++)
-		{
-			unsigned int c = gBitmapSpec[i];
-			frame_out[i * 4 + 0] = (unsigned char)(c & 0xff);
-			frame_out[i * 4 + 1] = (unsigned char)((c >> 8) & 0xff);
-			frame_out[i * 4 + 2] = (unsigned char)((c >> 16) & 0xff);
-			frame_out[i * 4 + 3] = 0xff;
-		}
+		core::words_to_rgba_bytes(dpixels, gBitmapSpec, frame_out);
 		fwrite(frame_out, 1, dpixels * 4, stdout);
 		fflush(stdout);
 		frameCount++;
@@ -1307,28 +1198,83 @@ int main(int aParamc, char**aParams)
 		loadworkspace(convPath);
 	}
 
-	// Pre-scan: detect --pipe mode
-	pipe_mode = 0;
-	for (int i = 1; i < aParamc; i++)
+	// Parse CLI before touching SDL/OpenGL: --pipe and one-shot exports
+	// (-p/-h/-i/-s) never initialize the GUI.
+	core::CliOptions opts = core::parse_cli(aParamc, aParams);
+	pipe_mode = opts.pipe_mode ? 1 : 0;
+	gPipeWidth = opts.pipe_width;
+	gPipeHeight = opts.pipe_height;
+	if (!opts.keys_path.empty())
+		_snprintf(gPipeKeysPath, sizeof(gPipeKeysPath), "%s", opts.keys_path.c_str());
+	if (!opts.dump_scr_dir.empty())
 	{
-		if (strcmp(aParams[i], "--pipe") == 0)
-			pipe_mode = 1;
+		_snprintf(gPipeDumpScrDir, sizeof(gPipeDumpScrDir), "%s", opts.dump_scr_dir.c_str());
+		pipe_ensure_dir(gPipeDumpScrDir);
+	}
+	if (!opts.dump_png_dir.empty())
+	{
+		_snprintf(gPipeDumpPngDir, sizeof(gPipeDumpPngDir), "%s", opts.dump_png_dir.c_str());
+		pipe_ensure_dir(gPipeDumpPngDir);
+	}
+	if (opts.interpolate)
+		gOptInterpolateKeys = 1;
+
+	for (size_t pi = 0; pi < opts.positional.size(); ++pi)
+	{
+		const std::string& arg = opts.positional[pi];
+		fprintf(stderr, "DIAG: main() loading arg '%s'\n", arg.c_str());
+		// Dispatch by extension so .isw workspaces are never passed to the
+		// image decoder (removes the 16x20ms retry delay on workspace loads).
+		if (platform::path_extension_lower(arg) == ".isw")
+		{
+			loadworkspace((char*)arg.c_str());
+		}
+		else
+		{
+			if (!loadimg((char*)arg.c_str()))
+				loadworkspace((char*)arg.c_str());
+		}
+	}
+
+	// --pipe mode: workspace loaded above, now enter pipe loop (no SDL/GL)
+	if (pipe_mode)
+	{
+		fprintf(stderr, "DIAG: main() --pipe mode, device=%s res=%dx%d gPipeWidth=%d gPipeHeight=%d\n",
+			gDevice ? gDevice->getname() : "NULL",
+			gDevice ? gDevice->mXRes : 0,
+			gDevice ? gDevice->mYRes : 0,
+			gPipeWidth, gPipeHeight);
+		pipe_loop();
+		return 0;
+	}
+
+	// One-shot CLI export: process and write without initializing SDL/OpenGL.
+	if (opts.export_kind != core::EXPORT_NONE)
+	{
+		if (opts.export_path.empty())
+			return 0;
+		process_image();
+		gDevice->filter();
+		switch (opts.export_kind)
+		{
+		case core::EXPORT_PNG: savepng((char*)opts.export_path.c_str()); break;
+		case core::EXPORT_HEADER: saveh((char*)opts.export_path.c_str()); break;
+		case core::EXPORT_INCLUDE: saveinc((char*)opts.export_path.c_str()); break;
+		case core::EXPORT_SCR: savescr((char*)opts.export_path.c_str()); break;
+		}
+		return 0;
 	}
 
 	SDL_Window *window = 0;
 	SDL_GLContext glcontext = 0;
-	ImVec4 clear_color(0, 0, 0, 0);
+	ImVec4 clear_color(114, 144, 154, 255);
 
-	if (!pipe_mode)
+	// Setup SDL (GUI mode only)
+	if (SDL_Init(SDL_INIT_EVERYTHING) != 0)
 	{
-		clear_color = ImColor(114, 144, 154);
-
-		// Setup SDL
-		if (SDL_Init(SDL_INIT_EVERYTHING) != 0)
-		{
-			printf("Error: %s\n", SDL_GetError());
-			return -1;
-		}
+		printf("Error: %s\n", SDL_GetError());
+		return -1;
+	}
 
 		// Setup window
 		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -1393,94 +1339,12 @@ int main(int aParamc, char**aParams)
 	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	}
+	gGlTextureReady = true;
 
 	bool done = false;
-
-	int commandline_export = 0;
-	int commandline_export_fn = 0;
-	if (aParamc > 1)
-	{
-		for (int i = 1; i < aParamc; i++)
-		{
-			if (aParams[i][0] == '-')
-			{
-				// --width and --height for --pipe mode
-				if (aParams[i][1] == '-' && aParams[i][2] != 0)
-				{
-					if (strcmp(aParams[i] + 2, "width") == 0 && i + 1 < aParamc)
-						gPipeWidth = atoi(aParams[++i]);
-					else if (strcmp(aParams[i] + 2, "height") == 0 && i + 1 < aParamc)
-						gPipeHeight = atoi(aParams[++i]);
-					else if (strcmp(aParams[i] + 2, "keys") == 0 && i + 1 < aParamc)
-						strcpy(gPipeKeysPath, aParams[++i]);
-					else if (strcmp(aParams[i] + 2, "dump-scr") == 0 && i + 1 < aParamc)
-					{
-						strcpy(gPipeDumpScrDir, aParams[++i]);
-						pipe_ensure_dir(gPipeDumpScrDir);
-					}
-					else if (strcmp(aParams[i] + 2, "dump-png") == 0 && i + 1 < aParamc)
-					{
-						strcpy(gPipeDumpPngDir, aParams[++i]);
-						pipe_ensure_dir(gPipeDumpPngDir);
-					}
-					else if (strcmp(aParams[i] + 2, "interpolate") == 0)
-						gOptInterpolateKeys = 1;
-					continue;
-				}
-				switch (aParams[i][1])
-				{
-				case 'p': commandline_export = 1; break;
-				case 'h': commandline_export = 2; break;
-				case 'i': commandline_export = 3; break;
-				case 's': commandline_export = 4; break;
-				}
-				commandline_export_fn = i + 1;
-				i++;
-			}
-			else
-			{
-				fprintf(stderr, "DIAG: main() loading arg '%s'\n", aParams[i]);
-				loadimg(aParams[i]);
-				loadworkspace(aParams[i]);
-			}
-		}
-	}
-
-	// --pipe mode: workspace loaded above, now enter pipe loop
-	if (pipe_mode)
-	{
-		fprintf(stderr, "DIAG: main() --pipe mode, device=%s res=%dx%d gPipeWidth=%d gPipeHeight=%d\n",
-			gDevice ? gDevice->getname() : "NULL",
-			gDevice ? gDevice->mXRes : 0,
-			gDevice ? gDevice->mYRes : 0,
-			gPipeWidth, gPipeHeight);
-		pipe_loop();
-		return 0;
-	}
-
-	if (aParamc < commandline_export_fn)
-		return 0;
-
-	if (commandline_export)
-	{
-		process_image();
-		gDevice->filter();
-		switch (commandline_export)
-		{
-		case 1: savepng(aParams[commandline_export_fn]); break;
-		case 2: saveh(aParams[commandline_export_fn]); break;
-		case 3: saveinc(aParams[commandline_export_fn]); break;
-		case 4: savescr(aParams[commandline_export_fn]); break;
-		}
-		done = true;
-	}
-
 	if (!gSourceImageName)
 		generateimg();
-
-	if (!done)
-		SDL_ShowWindow(window);
+	SDL_ShowWindow(window);
 
     // Main loop
     while (!done)

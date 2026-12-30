@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libgtk-3-dev libgl1-mesa-dev xvfb
+          sudo apt-get install -y libsdl2-dev libgtk-3-dev libgl1-mesa-dev
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -82,7 +82,7 @@ jobs:
 
       - name: Test (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure
 
       - name: Test (macOS)
         if: runner.os == 'macOS'

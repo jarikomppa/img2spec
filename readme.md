@@ -118,8 +118,8 @@ ffmpeg (decode) -> img2spec_video --pipe (process) -> ffmpeg (encode + scale)
   (numbering matches `--keys` frames)
 - **Cleanup temporary files** removes the 6 service files (`img2spec_export.isw`,
   `img2spec_export_keys.json`, `img2spec_export_progress.txt`, `img2spec_export_decode_progress.txt`,
-  `img2spec_export.bat`,
-  `img2spec_export_stderr.log`) **plus** everything inside `temp/scr` and `temp/png`
+  `img2spec_export_stderr.log`; a legacy `img2spec_export.bat` from older builds is
+  removed too if present) **plus** everything inside `temp/scr` and `temp/png`
   (the directories themselves are removed too); with Cleanup off all of it stays in `temp/`
 
 ---
