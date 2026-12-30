@@ -29,13 +29,15 @@ namespace core
 		std::string batch_in;
 		std::string batch_out;
 		std::string batch_format;
+		bool batch_stdin;
+		bool batch_recursive;
 		std::string preset_path;
 		std::vector<std::string> positional;
 
 		CliOptions()
 			: pipe_mode(false), pipe_width(0), pipe_height(0),
 			  interpolate(false), export_kind(EXPORT_NONE),
-			  batch_format("png")
+			  batch_format("png"), batch_stdin(false), batch_recursive(false)
 		{
 		}
 	};

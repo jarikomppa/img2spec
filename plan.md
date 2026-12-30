@@ -161,10 +161,9 @@
 
 ## P4. Продуктовые доработки
 
-- [ ] **CLI/batch**
-  - Сделано: `--batch <dir-in> <dir-out>`, `--batch-format png|scr|h|inc`,
-    `--preset <file>`, отчёт и код возврата; CTest `batch_cli`.
-  - Осталось: `--batch-stdin` (JSON-строки) и рекурсивные подкаталоги.
+- [x] **CLI/batch** — `--batch <in> <out> --batch-format png|scr|h|inc
+  [--batch-recursive]`, `--batch-stdin` (JSON-строки input/output/format),
+  `--preset <file>`; CTest `batch_cli` (папка, рекурсия, stdin).
 - [ ] **Пресеты/workspace**
   - Библиотека встроенных пресетов, привязка пресетов к видео/keyframes,
     MRU последних файлов, автосейв рядом с видео.
@@ -187,8 +186,9 @@
       `gOptImagesDocked` из Config или явно документировать.
 - [ ] Инвентаризация тестов: `golden_pipe`, `cli_export`,
       `keyframes_semantics`, `frame_loader`, `history_selftest`,
-      `preset_selftest`; добавить `--cell-selftest`, `--ui-smoke`,
-      видео-экспорт E2E (с skip 77 без ffmpeg), тест автосейва.
+      `preset_selftest`, `dither_determinism`, `ui_smoke`, `batch_cli`,
+      `video_export_e2e` (skip 77 без ffmpeg) — 10 CTest-тестов.
+      Осталось: `--cell-selftest`, тест автосейва.
 - [ ] Обновить документацию:
   - `README.md`/`README_ru.md`: убрать «GUI export only on Windows»,
     устаревший раздел Visual Studio/v120;

@@ -39,6 +39,10 @@ namespace core
 					}
 					else if (strcmp(name, "batch-format") == 0 && i + 1 < argc)
 						opts.batch_format = argv[++i];
+					else if (strcmp(name, "batch-stdin") == 0)
+						opts.batch_stdin = true;
+					else if (strcmp(name, "batch-recursive") == 0)
+						opts.batch_recursive = true;
 					else if (strcmp(name, "preset") == 0 && i + 1 < argc)
 						opts.preset_path = argv[++i];
 					continue;

@@ -1615,21 +1615,95 @@ static void apply_ui_style()
 	ImGui::GetStyle().ScaleAllSizes(gOptUiScale);
 }
 
+static int batch_format_kind(const std::string &fmt)
+{
+	if (fmt == "png") return 0;
+	if (fmt == "scr") return 1;
+	if (fmt == "h") return 2;
+	if (fmt == "inc") return 3;
+	return -1;
+}
+
+static const char *batch_format_ext(int kind)
+{
+	if (kind == 0) return "png";
+	if (kind == 1) return gDevice->dumpext();
+	if (kind == 2) return "h";
+	return "inc";
+}
+
+static void batch_export_one(int kind, const char *outPath)
+{
+	if (kind == 0) savepng((char *)outPath);
+	else if (kind == 1) savescr((char *)outPath);
+	else if (kind == 2) saveh((char *)outPath);
+	else saveinc((char *)outPath);
+}
+
+// --batch-stdin: read JSON lines {"input":"...","output":"...","format":"png"}
+// from stdin, apply the loaded workspace/preset and write each result.
+static int run_batch_stdin()
+{
+	char line[4096];
+	int ok = 0, failed = 0;
+	while (fgets(line, sizeof(line), stdin))
+	{
+		size_t len = strlen(line);
+		while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' '))
+			line[--len] = 0;
+		if (len == 0) continue;
+		JSON_Value *v = json_parse_string(line);
+		if (!v)
+		{
+			fprintf(stderr, "batch-stdin: invalid JSON line\n");
+			failed++;
+			continue;
+		}
+		JSON_Object *o = json_value_get_object(v);
+		const char *inPath = o ? json_object_get_string(o, "input") : NULL;
+		const char *outPath = o ? json_object_get_string(o, "output") : NULL;
+		const char *fmt = o ? json_object_get_string(o, "format") : NULL;
+		int kind = batch_format_kind(fmt ? fmt : "png");
+		if (!inPath || !outPath || kind < 0)
+		{
+			fprintf(stderr, "batch-stdin: missing input/output or bad format\n");
+			json_value_free(v);
+			failed++;
+			continue;
+		}
+		// Ensure parent directory exists for the output file.
+		std::string outParent = std::filesystem::u8path(outPath).parent_path().u8string();
+		if (!outParent.empty())
+			platform::ensure_dir(outParent);
+		if (!loadimg((char *)inPath))
+		{
+			fprintf(stderr, "batch-stdin: failed to load '%s'\n", inPath);
+			failed++;
+		}
+		else
+		{
+			process_image();
+			gDevice->filter();
+			batch_export_one(kind, outPath);
+			ok++;
+		}
+		json_value_free(v);
+	}
+	fprintf(stderr, "batch-stdin: %d converted, %d failed\n", ok, failed);
+	return failed ? 1 : 0;
+}
+
 // Batch folder conversion (P4): process every image in inDir and write the
 // selected export format into outDir. No GUI / SDL required.
-static int run_batch_convert(const std::string &inDir, const std::string &outDir, const std::string &fmt)
+static int run_batch_convert(const std::string &inDir, const std::string &outDir, const std::string &fmt, bool recursive)
 {
-	int kind = 0; // 0 png, 1 scr, 2 h, 3 inc
-	if (fmt == "png") kind = 0;
-	else if (fmt == "scr") kind = 1;
-	else if (fmt == "h") kind = 2;
-	else if (fmt == "inc") kind = 3;
-	else
+	int kind = batch_format_kind(fmt);
+	if (kind < 0)
 	{
 		fprintf(stderr, "batch: unknown format '%s' (use png|scr|h|inc)\n", fmt.c_str());
 		return 2;
 	}
-	const char *ext = (kind == 0) ? "png" : (kind == 1) ? gDevice->dumpext() : (kind == 2) ? "h" : "inc";
+	const char *ext = batch_format_ext(kind);
 	std::error_code ec;
 	std::filesystem::path root = std::filesystem::u8path(inDir);
 	if (!std::filesystem::is_directory(root, ec))
@@ -1643,21 +1717,34 @@ static int run_batch_convert(const std::string &inDir, const std::string &outDir
 		return 1;
 	}
 	std::vector<std::filesystem::path> files;
-	for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+	if (recursive)
 	{
-		std::error_code fec;
-		if (it->is_regular_file(fec))
-			files.push_back(it->path());
+		for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+		{
+			std::error_code fec;
+			if (it->is_regular_file(fec))
+				files.push_back(it->path());
+		}
+	}
+	else
+	{
+		for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+		{
+			std::error_code fec;
+			if (it->is_regular_file(fec))
+				files.push_back(it->path());
+		}
 	}
 	std::sort(files.begin(), files.end());
 	int ok = 0, failed = 0;
+	std::string prefix = recursive ? "sub_" : "";
 	for (const auto &p : files)
 	{
 		std::string inPath = p.u8string();
 		std::string extLower = platform::path_extension_lower(inPath);
 		if (extLower == ".isw" || extLower == ".json")
 			continue;
-		std::string stem = p.stem().u8string();
+		std::string stem = prefix + p.stem().u8string();
 		std::string outPath = platform::path_join(outDir, stem + "." + ext);
 		if (!loadimg((char *)inPath.c_str()))
 		{
@@ -1667,10 +1754,7 @@ static int run_batch_convert(const std::string &inDir, const std::string &outDir
 		}
 		process_image();
 		gDevice->filter();
-		if (kind == 0) savepng((char *)outPath.c_str());
-		else if (kind == 1) savescr((char *)outPath.c_str());
-		else if (kind == 2) saveh((char *)outPath.c_str());
-		else saveinc((char *)outPath.c_str());
+		batch_export_one(kind, outPath.c_str());
 		ok++;
 	}
 	fprintf(stderr, "batch: %d converted, %d failed -> %s\n", ok, failed, outDir.c_str());
@@ -1777,8 +1861,11 @@ int main(int aParamc, char**aParams)
 			fprintf(stderr, "DIAG: main() preset load failed: %s\n", opts.preset_path.c_str());
 	}
 
+	if (opts.batch_stdin)
+		return run_batch_stdin();
+
 	if (!opts.batch_in.empty() && !opts.batch_out.empty())
-		return run_batch_convert(opts.batch_in, opts.batch_out, opts.batch_format);
+		return run_batch_convert(opts.batch_in, opts.batch_out, opts.batch_format, opts.batch_recursive);
 
 	// --pipe mode: workspace loaded above, now enter pipe loop (no SDL/GL)
 	if (pipe_mode)
