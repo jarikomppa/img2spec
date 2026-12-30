@@ -80,8 +80,18 @@ matrices) and **Error Diffusion Dither** (19 kernels):
   `Config.gWindowCellInspector`, docked at the bottom with Histograms) shows
   the inspector text for the last hovered cell.
 
+## Mono-dither family gallery
+
+`MonoDitherModifier` now has the same `Gallery` toggle (kind 2 in
+`dither_gallery.h`): 11 cells (4 columns) preview the monochrome families —
+Threshold, Grid, Pattern, Dot Diffusion, Dot Lippens, Variable Error
+Diffusion, DBS, Kallebach, Riemersma, mono Error Diffusion and mono Ordered
+— rendered as black/white thumbnails from a 64x40 ramp through the real
+libdither routines with the modifier defaults. No palette or comparison-mode
+dependency; the atlas is cached once.
+
 ## Still open for M5/M6
 
-* Mono-dither family previews, presets quick-access polish.
+* Presets quick-access polish; optional Linux TGZ/macOS zip smoke in CI.
 * Workspace autosave restore prompt and preset quick-access polish.
 * Release packaging/baselines for Linux/macOS (M6).

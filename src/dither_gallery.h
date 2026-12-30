@@ -20,13 +20,105 @@ struct LDGalleryCache
 	GLuint tex;
 };
 
-static LDGalleryCache g_ldGalleryCache[2];
+static LDGalleryCache g_ldGalleryCache[3];
+
+static const char *LD_GalleryMonoName(int idx)
+{
+	static const char *names[] = {
+		"Threshold", "Grid", "Pattern", "Dot Diffusion", "Dot Lippens",
+		"Variable Error Diffusion", "DBS", "Kallebach", "Riemersma",
+		"Error Diffusion", "Ordered"
+	};
+	return (idx >= 0 && idx < 11) ? names[idx] : "?";
+}
 
 static const char *LD_GalleryPatternName(int kind, int idx)
 {
 	if (kind == 0)
 		return (idx >= 0 && idx < LD_ORDERED_COUNT) ? LD_ORDERED[idx].name : "?";
-	return (idx >= 0 && idx < LD_ERRDIFF_COUNT) ? LD_ERRDIFF[idx].name : "?";
+	if (kind == 1)
+		return (idx >= 0 && idx < LD_ERRDIFF_COUNT) ? LD_ERRDIFF[idx].name : "?";
+	return LD_GalleryMonoName(idx);
+}
+
+static void LD_GalleryBuildMono(LDGalleryCache *c, unsigned char *pixels, int atlasW)
+{
+	const int cellW = 64, cellH = 40;
+	DitherImage *img = DitherImage_new(cellW, cellH);
+	if (!img) return;
+	for (int y = 0; y < cellH; y++)
+		for (int x = 0; x < cellW; x++)
+		{
+			int v = (x * 255) / (cellW - 1);
+			DitherImage_set_pixel(img, x, y, v, v, v, false);
+		}
+	uint8_t *out = (uint8_t *)malloc((size_t)cellW * cellH);
+	if (!out) { DitherImage_free(img); return; }
+	for (int fam = 0; fam < 11; fam++)
+	{
+		memset(out, 0, (size_t)cellW * cellH);
+		switch (fam)
+		{
+		case 0: threshold_dither(img, 0.5, 0.0f, out); break;
+		case 1: grid_dither(img, 4, 4, 0, false, out); break;
+		case 2: {
+			TilePattern *p = LD_PATTERNS[0]();
+			pattern_dither(img, p, out);
+			TilePattern_free(p);
+			break;
+		}
+		case 3: {
+			DotDiffusionMatrix *d = LD_DOTDIFFS[0]();
+			DotClassMatrix *cm = LD_DOTCLASS[1]();
+			dot_diffusion_dither(img, d, cm, out);
+			DotDiffusionMatrix_free(d);
+			DotClassMatrix_free(cm);
+			break;
+		}
+		case 4: {
+			DotClassMatrix *cm = get_dotlippens_class_matrix();
+			DotLippensCoefficients *k = LD_LIPPENS[0]();
+			dotlippens_dither(img, cm, k, out);
+			DotClassMatrix_free(cm);
+			DotLippensCoefficients_free(k);
+			break;
+		}
+		case 5: variable_error_diffusion_dither(img, Ostromoukhov, true, out); break;
+		case 6: dbs_dither(img, 0, out); break;
+		case 7: kallebach_dither(img, false, out); break;
+		case 8: {
+			RiemersmaCurve *cv = LD_CURVES[0]();
+			riemersma_dither(img, cv, false, out);
+			RiemersmaCurve_free(cv);
+			break;
+		}
+		case 9: {
+			ErrorDiffusionMatrix *m = LD_ERRDIFF[0].fn();
+			error_diffusion_dither(img, m, true, 0.0, out);
+			ErrorDiffusionMatrix_free(m);
+			break;
+		}
+		default: {
+			OrderedDitherMatrix *m = LD_GetOrdered(3, 30, 8, 0.5, 0.5, 50.0);
+			ordered_dither(img, m, 0.0, out);
+			OrderedDitherMatrix_free(m);
+			break;
+		}
+		}
+		int cx = (fam % c->cols) * cellW;
+		int cy = (fam / c->cols) * cellH;
+		for (int y = 0; y < cellH; y++)
+		{
+			for (int x = 0; x < cellW; x++)
+			{
+				unsigned char v = out[y * cellW + x] ? 255 : 0;
+				unsigned char *p = pixels + (((size_t)(cy + y) * atlasW + (cx + x)) * 4);
+				p[0] = v; p[1] = v; p[2] = v; p[3] = 255;
+			}
+		}
+	}
+	free(out);
+	DitherImage_free(img);
 }
 
 static void LD_GalleryBuild(int kind, int compare)
@@ -42,8 +134,8 @@ static void LD_GalleryBuild(int kind, int compare)
 	c->compare = compare;
 	c->palCount = gDevice ? gDevice->palette_count() : 0;
 	strncpy(c->devName, gDevice ? gDevice->getname() : "", sizeof(c->devName) - 1);
-	c->count = (kind == 0) ? LD_ORDERED_COUNT : LD_ERRDIFF_COUNT;
-	c->cols = (kind == 0) ? 6 : 5;
+	c->count = (kind == 0) ? LD_ORDERED_COUNT : (kind == 1) ? LD_ERRDIFF_COUNT : 11;
+	c->cols = (kind == 0) ? 6 : (kind == 1) ? 5 : 4;
 	c->rows = (c->count + c->cols - 1) / c->cols;
 
 	const int cellW = 64, cellH = 40;
@@ -52,6 +144,12 @@ static void LD_GalleryBuild(int kind, int compare)
 	unsigned char *pixels = (unsigned char *)calloc((size_t)atlasW * atlasH * 4, 1);
 	if (!pixels) return;
 
+	if (kind == 2)
+	{
+		LD_GalleryBuildMono(c, pixels, atlasW);
+	}
+	else
+	{
 	ColorImage *img = ColorImage_new(cellW, cellH);
 	if (!img) { free(pixels); return; }
 	for (int y = 0; y < cellH; y++)
@@ -111,6 +209,7 @@ static void LD_GalleryBuild(int kind, int compare)
 
 	LD_FreePalette(pal);
 	ColorImage_free(img);
+	}
 
 	GLuint tex = 0;
 	glGenTextures(1, &tex);
@@ -133,8 +232,8 @@ static bool LD_PatternGallery(int kind, int *value, int compare)
 	if (!gDevice) return false;
 	LDGalleryCache *c = &g_ldGalleryCache[kind];
 	if (c->tex == 0 || c->kind != kind || c->compare != compare ||
-		c->palCount != gDevice->palette_count() ||
-		strncmp(c->devName, gDevice->getname(), sizeof(c->devName)) != 0)
+		(kind != 2 && (c->palCount != gDevice->palette_count() ||
+		strncmp(c->devName, gDevice->getname(), sizeof(c->devName)) != 0)))
 		LD_GalleryBuild(kind, compare);
 	if (!c->tex) return false;
 
