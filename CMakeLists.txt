@@ -212,7 +212,9 @@ if (BUILD_TESTING)
             COMMAND $<TARGET_FILE:img2spec_video> --preset-selftest)
     add_test(NAME cell_selftest
             COMMAND $<TARGET_FILE:img2spec_video> --cell-selftest)
-    set_tests_properties(history_selftest preset_selftest cell_selftest PROPERTIES TIMEOUT 60)
+    add_test(NAME autosave_selftest
+            COMMAND $<TARGET_FILE:img2spec_video> --autosave-selftest)
+    set_tests_properties(history_selftest preset_selftest cell_selftest autosave_selftest PROPERTIES TIMEOUT 60)
     if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.12")
         find_package(Python3 COMPONENTS Interpreter)
         set(TEST_PYTHON "${Python3_EXECUTABLE}")

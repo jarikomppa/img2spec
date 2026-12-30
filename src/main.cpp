@@ -1896,6 +1896,41 @@ int main(int aParamc, char**aParams)
 		return 0;
 	}
 
+	// Hidden workspace autosave save/load self-test (CTest autosave_selftest).
+	for (int ai = 1; ai < aParamc; ai++)
+	{
+		if (aParams[ai] && strcmp(aParams[ai], "--autosave-selftest") == 0)
+		{
+			clear_modifiers();
+			delete gDevice;
+			gDevice = new ZXSpectrumDevice;
+			gDeviceId = 0;
+			RGBModifier *rgb = new RGBModifier;
+			rgb->mR = 0.33f;
+			addModifier(rgb);
+			std::string path = platform::path_join(
+				gUserConfigDir[0] ? gUserConfigDir : gStartupCwd, "_selftest_autosave.isw");
+			if (!saveworkspace_to(path.c_str()))
+			{
+				fprintf(stderr, "FAIL autosave: saveworkspace_to failed\n");
+				return 1;
+			}
+			clear_modifiers();
+			delete gDevice;
+			gDevice = new ZXSpectrumDevice;
+			loadworkspace((char *)path.c_str());
+			platform::remove_file(path);
+			RGBModifier *r = dynamic_cast<RGBModifier*>(gModifierRoot);
+			if (!r || fabs(r->mR - 0.33f) > 1e-4f)
+			{
+				fprintf(stderr, "FAIL autosave: restored state mismatch\n");
+				return 1;
+			}
+			fprintf(stderr, "PASS autosave: workspace save/load roundtrip ok\n");
+			return 0;
+		}
+	}
+
 	// Hidden cell inspector self-test (CTest cell_selftest); no window required.
 	for (int ai = 1; ai < aParamc; ai++)
 	{
