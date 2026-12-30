@@ -92,6 +92,13 @@ adding a modifier and editing its parameter are separate undo steps, undo to
 an empty stack and redo chain restore the values, and that a burst of edits
 coalesces into a single undo entry. Registered in CTest.
 
+### `preset_selftest` — presets list (M5)
+
+Runs `img2spec_video --preset-selftest` (hidden flag, no window): saves a
+preset into `presets/`, checks it appears in the presets listing, clears the
+stack, loads it back and verifies the restored modifier parameter, then
+removes the temporary file. Registered in CTest.
+
 ### `test_frame_loader.cpp` — async preview loader (M2)
 
 Compiled C++ test for `video::FrameLoader`. It generates a short synthetic

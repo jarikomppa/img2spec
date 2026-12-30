@@ -90,8 +90,24 @@ Diffusion, DBS, Kallebach, Riemersma, mono Error Diffusion and mono Ordered
 libdither routines with the modifier defaults. No palette or comparison-mode
 dependency; the atlas is cached once.
 
+## Presets list in the Modifiers panel
+
+The top of the Modifiers window now shows a compact presets bar backed by
+`<startup dir>/presets/*.json` (created on first save):
+
+* Combo box listing saved presets (alphabetical), **Load** applies the
+  selected preset (undoable, same as File → Load preset), **Del** removes the
+  selected file, **Refresh** rescans the folder (tooltip on "Presets" shows the
+  folder path).
+* Text field + **Save as** writes the current Device + Stack snapshot as
+  `<sanitized name>.json` (only letters/digits/space/`_`/`-`); the list
+  refreshes automatically.
+* File → Load/Save preset… dialogs remain for arbitrary locations.
+* Hidden `--preset-selftest` (CTest `preset_selftest`) checks save → list →
+  load roundtrip and cleans up its file.
+
 ## Still open for M5/M6
 
-* Presets quick-access polish; optional Linux TGZ/macOS zip smoke in CI.
+* Optional Linux TGZ/macOS zip smoke in CI; release tag.
 * Workspace autosave restore prompt and preset quick-access polish.
 * Release packaging/baselines for Linux/macOS (M6).

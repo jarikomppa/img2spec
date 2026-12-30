@@ -50,6 +50,7 @@ Still, if you find it useful, great!
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <filesystem>
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include <SDL_opengl.h>
@@ -841,8 +842,10 @@ void saveworkspace()
 	gDirtyPic = 1;
 }
 
-// Snapshots / presets (M4): save and load Device + Stack only, without window
-// layout or other Config settings. Same JSON schema as .isw/keyframe snapshots.
+// Snapshots / presets (M4/M5): save and load Device + Stack only, without
+// window layout or other Config settings. Same JSON schema as .isw/keyframe
+// snapshots. Named presets live in <startup>/presets/*.json and are listed in
+// the Modifiers panel.
 void savepreset()
 {
 	const char *FileName = saveDialog("Save preset",
@@ -862,21 +865,36 @@ void savepreset()
 	fprintf(stderr, "DIAG: savepreset() wrote '%s'\n", FileName);
 }
 
+static bool preset_dir_path(std::string &dir)
+{
+	dir = platform::path_join(gStartupCwd, "presets");
+	return true;
+}
+
+static bool loadpreset_file(const char *FileName);
+
 void loadpreset()
 {
 	const char *FileName = openDialog("Load preset",
 		"Image Spectrumizer preset (*.json)\0*.json\0"
 		"All Files (" ALL_FILES ")\0" ALL_FILES "\0\0");
 	if (!FileName) return;
+	loadpreset_file(FileName);
+}
+
+static bool loadpreset_file(const char *FileName)
+{
+	if (!FileName) return false;
 	JSON_Value *root_value = json_parse_file(FileName);
 	if (!root_value)
 	{
 		fprintf(stderr, "DIAG: loadpreset() json_parse_file failed\n");
-		return;
+		return false;
 	}
 	JSON_Object *root = json_value_get_object(root_value);
 	const char *magic = root ? json_object_dotget_string(root, "About.Magic") : NULL;
 	double ver = root ? json_object_dotget_number(root, "About.Version") : 0.0;
+	bool ok = false;
 	if (magic && strcmp(magic, "0x50534D49") == 0 && ver == 4)
 	{
 		deserialize_snapshot_from_json(root);
@@ -884,10 +902,73 @@ void loadpreset()
 		gDirtyPic = 1;
 		history_note_change();
 		fprintf(stderr, "DIAG: loadpreset() loaded '%s'\n", FileName);
+		ok = true;
 	}
 	else
 		fprintf(stderr, "DIAG: loadpreset() invalid preset file\n");
 	json_value_free(root_value);
+	return ok;
+}
+
+static void preset_list_names(std::vector<std::string> &names)
+{
+	names.clear();
+	std::string dir;
+	preset_dir_path(dir);
+	std::error_code ec;
+	std::filesystem::path root = std::filesystem::u8path(dir);
+	if (!std::filesystem::is_directory(root, ec))
+		return;
+	for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::error_code entryEc;
+		if (!it->is_regular_file(entryEc))
+			continue;
+		if (it->path().extension().string() != ".json")
+			continue;
+		names.push_back(it->path().stem().u8string());
+	}
+	std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b)
+	{
+		return _stricmp(a.c_str(), b.c_str()) < 0;
+	});
+}
+
+static void preset_sanitize_name(const char *in, char *out, size_t cap)
+{
+	size_t j = 0;
+	for (size_t i = 0; in && in[i] && j + 1 < cap; i++)
+	{
+		unsigned char c = (unsigned char)in[i];
+		bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '_' || c == '-' || c == ' ';
+		out[j++] = ok ? (char)c : '_';
+	}
+	while (j > 0 && out[j - 1] == ' ') j--;
+	out[j] = 0;
+}
+
+static bool preset_save_named(const char *name)
+{
+	char safe[64];
+	preset_sanitize_name(name, safe, sizeof(safe));
+	if (!safe[0]) return false;
+	std::string dir;
+	preset_dir_path(dir);
+	if (!platform::ensure_dir(dir)) return false;
+	std::string path = platform::path_join(dir, std::string(safe) + ".json");
+	JSON_Value *root_value = json_value_init_object();
+	if (!root_value) return false;
+	JSON_Object *root = json_value_get_object(root_value);
+	json_object_dotset_string(root, "About.WhatIsThis", "Image Spectrumizer " VERSION " preset file");
+	json_object_dotset_string(root, "About.Magic", "0x50534D49");
+	json_object_dotset_number(root, "About.Version", 4);
+	build_applystack();
+	serialize_snapshot_to_json(root);
+	int rc = json_serialize_to_file_pretty(root_value, path.c_str());
+	json_value_free(root_value);
+	fprintf(stderr, "DIAG: preset_save_named() '%s' -> %s\n", safe, path.c_str());
+	return rc == JSONSuccess;
 }
 
 char * mystrdup(char * aString)
@@ -1490,6 +1571,59 @@ int main(int aParamc, char**aParams)
 		case core::EXPORT_SCR: savescr((char*)opts.export_path.c_str()); break;
 		}
 		return 0;
+	}
+
+	// Hidden preset list self-test (CTest preset_selftest); no window required.
+	for (int ai = 1; ai < aParamc; ai++)
+	{
+		if (aParams[ai] && strcmp(aParams[ai], "--preset-selftest") == 0)
+		{
+			clear_modifiers();
+			delete gDevice;
+			gDevice = new ZXSpectrumDevice;
+			gDeviceId = 0;
+			RGBModifier *rgb = new RGBModifier;
+			rgb->mR = 0.4f;
+			addModifier(rgb);
+			build_applystack();
+			if (!preset_save_named("_selftest_preset"))
+			{
+				fprintf(stderr, "FAIL preset: save failed\n");
+				return 1;
+			}
+			std::vector<std::string> names;
+			preset_list_names(names);
+			bool found = false;
+			for (size_t i = 0; i < names.size(); i++)
+				if (names[i] == "_selftest_preset") found = true;
+			if (!found)
+			{
+				fprintf(stderr, "FAIL preset: saved preset not listed\n");
+				return 1;
+			}
+			clear_modifiers();
+			delete gDevice;
+			gDevice = new ZXSpectrumDevice;
+			std::string dir;
+			preset_dir_path(dir);
+			std::string p = platform::path_join(dir, "_selftest_preset.json");
+			if (!loadpreset_file(p.c_str()))
+			{
+				fprintf(stderr, "FAIL preset: load failed\n");
+				platform::remove_file(p);
+				return 1;
+			}
+			RGBModifier *r = dynamic_cast<RGBModifier*>(gModifierRoot);
+			if (!r || fabs(r->mR - 0.4f) > 1e-4f)
+			{
+				fprintf(stderr, "FAIL preset: restored mR mismatch\n");
+				platform::remove_file(p);
+				return 1;
+			}
+			platform::remove_file(p);
+			fprintf(stderr, "PASS preset: save/list/load ok\n");
+			return 0;
+		}
 	}
 
 	// Hidden Undo/Redo self-test (CTest history_selftest); no window required.
@@ -2660,6 +2794,66 @@ int main(int aParamc, char**aParams)
 		int gDirtyPreUI = gDirty;
 		if (ImGui::Begin("Modifiers"))
 		{
+			// Presets bar (M5): named snapshots in <startup>/presets/*.json
+			static std::vector<std::string> s_presetList;
+			static int s_presetSel = -1;
+			static char s_presetName[64] = "";
+			static bool s_presetRefresh = true;
+			static std::string s_presetDir;
+			if (s_presetRefresh)
+			{
+				s_presetRefresh = false;
+				preset_list_names(s_presetList);
+				preset_dir_path(s_presetDir);
+				if (s_presetSel >= (int)s_presetList.size())
+					s_presetSel = (int)s_presetList.size() - 1;
+			}
+			ImGui::TextUnformatted("Presets");
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s_presetDir.c_str());
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+			const char *curPre = (s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
+				? s_presetList[s_presetSel].c_str() : "(no presets)";
+			if (ImGui::BeginCombo("##preset_list", curPre))
+			{
+				for (int pi = 0; pi < (int)s_presetList.size(); pi++)
+				{
+					bool sel = (pi == s_presetSel);
+					if (ImGui::Selectable(s_presetList[pi].c_str(), sel)) s_presetSel = pi;
+					if (sel) ImGui::SetItemDefaultFocus();
+				}
+				if (s_presetList.empty())
+					ImGui::TextDisabled("No presets yet");
+				ImGui::EndCombo();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Load") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
+			{
+				std::string p = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
+				loadpreset_file(p.c_str());
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Del") && s_presetSel >= 0 && s_presetSel < (int)s_presetList.size())
+			{
+				std::string p = platform::path_join(s_presetDir, s_presetList[s_presetSel] + ".json");
+				platform::remove_file(p);
+				s_presetRefresh = true;
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Refresh")) s_presetRefresh = true;
+
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+			ImGui::InputTextWithHint("##preset_name", "preset name", s_presetName, sizeof(s_presetName));
+			ImGui::SameLine();
+			if (ImGui::Button("Save as") && s_presetName[0])
+			{
+				if (preset_save_named(s_presetName))
+				{
+					s_presetRefresh = true;
+					s_presetName[0] = 0;
+				}
+			}
+			ImGui::Separator();
+
 			ImGui::BeginChild("Mod");
 			modifier_ui();
 			ImGui::EndChild();
