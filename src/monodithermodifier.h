@@ -1,6 +1,9 @@
+#include "dither_gallery.h"
+
 class MonoDitherModifier : public Modifier
 {
 public:
+	bool mShowGallery;
 	int mFamily;    // 0 Threshold .. 10 Mono Ordered (see combo)
 	float mV;       // strength 0..2
 	int mInvert;    // 0 off, 1 on
@@ -132,6 +135,7 @@ public:
 	MonoDitherModifier()
 	{
 		mFamily = 0;
+		mShowGallery = false;
 		mV = 1.0f;
 		mInvert = 0;
 		mMaskMode = 0;
@@ -187,7 +191,17 @@ public:
 			if (ImGui::Button("-##family")) { gDirty = 1; mFamily = (mFamily + 11 - 1) % 11; } ImGui::SameLine();
 			if (ImGui::Button("+##family")) { gDirty = 1; mFamily = (mFamily + 11 + 1) % 11; } ImGui::SameLine();
 			if (ImGui::Button("Reset##family     ")) { gDirty = 1; mFamily = 0; } ImGui::SameLine();
+			if (ImGui::Button(mShowGallery ? "Hide gallery##family" : "Gallery##family")) mShowGallery = !mShowGallery;
 			ImGui::Text("Family");
+			if (mShowGallery)
+			{
+				int sel = mFamily;
+				if (LD_PatternGallery(2, &sel, 0))
+				{
+					mFamily = sel;
+					gDirty = 1;
+				}
+			}
 
 			if (ImGui::Combo("##MaskMode  ", &mMaskMode, "Modulate (keep hue)\0Replace B/W\0")) { gDirty = 1; } ImGui::SameLine();
 			if (ImGui::Button("Reset##maskmode     ")) { gDirty = 1; mMaskMode = 0; } ImGui::SameLine();
