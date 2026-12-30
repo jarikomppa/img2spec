@@ -113,7 +113,8 @@ bool gWindowHelp = false;
 bool gOptShowOriginal = true;
 bool gOptShowModified = true;
 bool gOptShowResult = true;
-int gOptPreviewMode = 0; // 0 All, 1 Original, 2 Modified, 3 Result
+int gOptPreviewMode = 0; // 0 All, 1 Original, 2 Modified, 3 Result, 4 A/B split
+float gOptSplitPos = 0.5f; // A/B split divider (0..1)
 int gOptScrubSkip = 1;   // video scrub refresh every N-th frame (1 = every frame)
 int gOptTheme = 0;       // 0 Classic, 1 Dark, 2 Light
 float gOptUiScale = 1.0f; // UI + font scale for HiDPI (0.75 .. 2.0)
@@ -2966,11 +2967,11 @@ int main(int aParamc, char**aParams)
 		// Preview mode selector (M5/P1): tab-styled buttons, persisted in Config.
 		{
 			ImGui::PushID("preview_modes");
-			const char *previewModes[] = { "All", "Original", "Modified", "Result" };
+			const char *previewModes[] = { "All", "Original", "Modified", "Result", "A/B" };
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0f, 5.0f));
 			ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.26f, 0.45f, 0.78f, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.32f, 0.52f, 0.85f, 1.0f));
-			for (int pi = 0; pi < 4; pi++)
+			for (int pi = 0; pi < 5; pi++)
 			{
 				if (pi) ImGui::SameLine();
 				if (ImGui::Selectable(previewModes[pi], gOptPreviewMode == pi, 0,
@@ -2981,10 +2982,36 @@ int main(int aParamc, char**aParams)
 			ImGui::PopStyleVar();
 			ImGui::PopID();
 		}
-		if (gOptPreviewMode < 0 || gOptPreviewMode > 3) gOptPreviewMode = 0;
-		bool showOrig = (gOptPreviewMode == 0) ? (gOptShowOriginal != 0) : (gOptPreviewMode == 1);
-		bool showMod = (gOptPreviewMode == 0) ? (gOptShowModified != 0) : (gOptPreviewMode == 2);
-		bool showRes = (gOptPreviewMode == 0) ? (gOptShowResult != 0) : (gOptPreviewMode == 3);
+		if (gOptPreviewMode < 0 || gOptPreviewMode > 4) gOptPreviewMode = 0;
+		bool splitView = (gOptPreviewMode == 4);
+		bool showOrig = !splitView && ((gOptPreviewMode == 0) ? (gOptShowOriginal != 0) : (gOptPreviewMode == 1));
+		bool showMod = !splitView && ((gOptPreviewMode == 0) ? (gOptShowModified != 0) : (gOptPreviewMode == 2));
+		bool showRes = !splitView && ((gOptPreviewMode == 0) ? (gOptShowResult != 0) : (gOptPreviewMode == 3));
+
+		if (splitView)
+		{
+			ImVec2 p0 = ImGui::GetCursorScreenPos();
+			ImVec2 sz((float)gDevice->mXRes, (float)gDevice->mYRes);
+			ImGui::InvisibleButton("##split_ab", sz);
+			if (ImGui::IsItemActive() && ImGui::IsMouseDown(0))
+			{
+				ImVec2 mp = ImGui::GetMousePos();
+				gOptSplitPos = (mp.x - p0.x) / sz.x;
+				if (gOptSplitPos < 0.0f) gOptSplitPos = 0.0f;
+				if (gOptSplitPos > 1.0f) gOptSplitPos = 1.0f;
+			}
+			float x = p0.x + sz.x * gOptSplitPos;
+			ImDrawList *dl = ImGui::GetWindowDrawList();
+			ImVec2 uv1((float)gDevice->mXRes / 1024.0f, (float)gDevice->mYRes / 512.0f);
+			ImVec2 p1(p0.x + sz.x, p0.y + sz.y);
+			dl->AddImage((ImTextureID)gTextureSpec, p0, p1, ImVec2(0, 0), uv1);
+			dl->PushClipRect(p0, ImVec2(x, p1.y), true);
+			dl->AddImage((ImTextureID)gTextureOrig, p0, p1, ImVec2(0, 0), uv1);
+			dl->PopClipRect();
+			dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), 0xFFFFFF40, 2.0f);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("A/B split: left = Original, right = Result\\nDrag to move the divider");
+		}
 
 		if (showOrig)
 		{
