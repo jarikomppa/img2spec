@@ -29,6 +29,8 @@ public:
 		ImGui::SameLine();
 		if (ImGui::Button("Remove")) { gDirty = 1; ret = -1; }
 		ImGui::SameLine();
+		if (ImGui::Button("Move up")) { gDirty = 1; ret = 2; }
+		ImGui::SameLine();
 		if (ImGui::Button("Move down")) { gDirty = 1; ret = 1; }
 		if (aRGBControls)
 		{
