@@ -2392,6 +2392,7 @@ int main(int aParamc, char**aParams)
 		// Preview mode selector (M5): All (side-by-side) or a single view tab.
 		static int s_previewMode = 0;
 		{
+			ImGui::PushID("preview_modes");
 			const char *previewModes[] = { "All", "Original", "Modified", "Result" };
 			for (int pi = 0; pi < 4; pi++)
 			{
@@ -2400,6 +2401,7 @@ int main(int aParamc, char**aParams)
 					ImVec2(ImGui::CalcTextSize(previewModes[pi]).x + 16.0f, 0.0f)))
 					s_previewMode = pi;
 			}
+			ImGui::PopID();
 		}
 		bool showOrig = (s_previewMode == 0) ? (gOptShowOriginal != 0) : (s_previewMode == 1);
 		bool showMod = (s_previewMode == 0) ? (gOptShowModified != 0) : (s_previewMode == 2);
@@ -2463,9 +2465,11 @@ int main(int aParamc, char**aParams)
 
 		if (s_previewMode == 0)
 		{
+			ImGui::PushID("preview_visible");
 			ImGui::Checkbox("Original", &gOptShowOriginal); ImGui::SameLine();
 			ImGui::Checkbox("Modified", &gOptShowModified); ImGui::SameLine();
 			ImGui::Checkbox("Result", &gOptShowResult);
+			ImGui::PopID();
 		}
 
 		if (gVideoMode)
