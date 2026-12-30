@@ -24,13 +24,17 @@ public:
 	virtual void attr_bitm() = 0;
 	virtual void options() = 0;
 	virtual void zoomed(int aWhich) = 0;
+	// Height in pixels of an attribute cell (8 / 4 / 2 / 1 depending on device
+	// options). Used by the cell inspector and hover tracking.
+	virtual int cell_height() { return 8; }
 	// Cell inspector text (M5): describes the cell/pixel under the cursor in a
 	// zoomed view. Devices with attributes override it with attr details.
 	virtual void cell_inspect(int cellX, int cellY, int view, char *out, size_t cap)
 	{
 		const char *vname = (view == 0) ? "Result" : (view == 1) ? "Modified" : (view == 2) ? "Original" : "-";
 		if (!out || cap == 0) return;
-		int cellht = (mYRes == 192 || mYRes == 200) ? 8 : 8;
+		int cellht = cell_height();
+		if (cellht < 1) cellht = 8;
 		if (cellX < 0 || cellY < 0 || cellX * 8 >= mXRes || cellY * cellht >= mYRes)
 		{
 			snprintf(out, cap, "Device: %s (%dx%d)\nHover a cell in a zoomed view",

@@ -147,6 +147,7 @@ int gVideoCurrentFrame = 0;
 int gVideoWidth = 0;
 int gVideoHeight = 0;
 bool gVideoPlaying = false;
+bool gOptVideoLoop = false;
 Uint32 gVideoPlayLastTick = 0;
 bool gWindowExport = false;
 bool gVideoExportActive = false;
@@ -1510,6 +1511,29 @@ void pipe_loop()
 	gSourceImageData = 0;
 }
 
+// Updates the cell inspector target from the currently hovered preview image
+// (main Original/Modified/Result views). view: 0=Result, 1=Modified, 2=Original.
+static void update_hover_cell_from_item(int view)
+{
+	if (!gDevice) return;
+	ImVec2 mn = ImGui::GetItemRectMin();
+	ImVec2 mx = ImGui::GetItemRectMax();
+	ImVec2 mp = ImGui::GetMousePos();
+	float w = mx.x - mn.x, h = mx.y - mn.y;
+	if (w <= 0.0f || h <= 0.0f) return;
+	int px = (int)((mp.x - mn.x) / w * (float)gDevice->mXRes);
+	int py = (int)((mp.y - mn.y) / h * (float)gDevice->mYRes);
+	if (px < 0) px = 0;
+	if (px >= gDevice->mXRes) px = gDevice->mXRes - 1;
+	if (py < 0) py = 0;
+	if (py >= gDevice->mYRes) py = gDevice->mYRes - 1;
+	int cellht = gDevice->cell_height();
+	if (cellht < 1) cellht = 8;
+	gHoverCellX = px / 8;
+	gHoverCellY = py / cellht;
+	gHoverView = view;
+}
+
 // Build the default docking layout: previews in the centre, modifier stack on
 // the right, add/options on the left, histograms/attributes at the bottom.
 static void build_default_dock_layout(ImGuiID dockspace_id)
@@ -1907,6 +1931,15 @@ int main(int aParamc, char**aParams)
 					if (io.KeyShift) histReqRedo = true; else histReqUndo = true;
 				}
 				if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) histReqRedo = true;
+			}
+			if (gVideoMode && !io.WantTextInput && !io.KeyCtrl)
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_Space, false))
+					gVideoPlaying = !gVideoPlaying;
+				if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false))
+					gVideoPendingFrame = std::max(0, gVideoCurrentFrame - 1);
+				if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false))
+					gVideoPendingFrame = std::min(gVideoTotalFrames - 1, gVideoCurrentFrame + 1);
 			}
 		}
 
@@ -2516,6 +2549,7 @@ int main(int aParamc, char**aParams)
 			ImGui::Image((ImTextureID)gTextureOrig, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
 			if (ImGui::IsItemHovered())
 			{
+				update_hover_cell_from_item(2);
 				ImGui::BeginTooltip();
 				float focus_sz = 32.0f;
 				float focus_x = ImGui::GetMousePos().x - tex_screen_pos.x - focus_sz * 0.5f; if (focus_x < 0.0f) focus_x = 0.0f; else if (focus_x > gDevice->mXRes - focus_sz) focus_x = gDevice->mXRes - focus_sz;
@@ -2534,6 +2568,7 @@ int main(int aParamc, char**aParams)
 			ImGui::Image((ImTextureID)gTextureProc, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
 			if (ImGui::IsItemHovered())
 			{
+				update_hover_cell_from_item(1);
 				ImGui::BeginTooltip();
 				float focus_sz = 32.0f;
 				float focus_x = ImGui::GetMousePos().x - tex_screen_pos.x - focus_sz * 0.5f; if (focus_x < 0.0f) focus_x = 0.0f; else if (focus_x > gDevice->mXRes - focus_sz) focus_x = gDevice->mXRes - focus_sz;
@@ -2552,6 +2587,7 @@ int main(int aParamc, char**aParams)
 			ImGui::Image((ImTextureID)gTextureSpec, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
 			if (ImGui::IsItemHovered())
 			{
+				update_hover_cell_from_item(0);
 				ImGui::BeginTooltip();
 				float focus_sz = 32.0f;
 				float focus_x = ImGui::GetMousePos().x - tex_screen_pos.x - focus_sz * 0.5f; if (focus_x < 0.0f) focus_x = 0.0f; else if (focus_x > gDevice->mXRes - focus_sz) focus_x = gDevice->mXRes - focus_sz;
@@ -2664,6 +2700,8 @@ int main(int aParamc, char**aParams)
 			ImGui::SameLine();
 			if (ImGui::Button(gVideoPlaying ? "||##play" : ">##play"))
 				gVideoPlaying = !gVideoPlaying;
+			ImGui::SameLine();
+			ImGui::Checkbox("Loop", &gOptVideoLoop);
 			ImGui::SameLine();
 
 			int sec = (int)(gVideoCurrentFrame / gVideoFps);
@@ -2969,12 +3007,32 @@ int main(int aParamc, char**aParams)
 			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
 			ImGui::InputTextWithHint("##preset_name", "preset name", s_presetName, sizeof(s_presetName));
 			ImGui::SameLine();
-			if (ImGui::Button("Save as") && s_presetName[0])
 			{
-				if (preset_save_named(s_presetName))
+				static char s_overwriteConfirm[64] = "";
+				static Uint32 s_overwriteTick = 0;
+				bool owArmed = s_presetName[0] && strcmp(s_overwriteConfirm, s_presetName) == 0 &&
+					SDL_GetTicks() - s_overwriteTick < 3000;
+				if (ImGui::Button(owArmed ? "Overwrite?" : "Save as") && s_presetName[0])
 				{
-					s_presetRefresh = true;
-					s_presetName[0] = 0;
+					char safe[64];
+					preset_sanitize_name(s_presetName, safe, sizeof(safe));
+					std::string p = platform::path_join(s_presetDir, std::string(safe) + ".json");
+					bool exists = safe[0] && platform::file_exists(p);
+					if (exists && !owArmed)
+					{
+						strncpy(s_overwriteConfirm, s_presetName, sizeof(s_overwriteConfirm) - 1);
+						s_overwriteConfirm[sizeof(s_overwriteConfirm) - 1] = 0;
+						s_overwriteTick = SDL_GetTicks();
+					}
+					else
+					{
+						if (preset_save_named(s_presetName))
+						{
+							s_presetRefresh = true;
+							s_presetName[0] = 0;
+						}
+						s_overwriteConfirm[0] = 0;
+					}
 				}
 			}
 			ImGui::Separator();
@@ -3121,6 +3179,11 @@ int main(int aParamc, char**aParams)
                     playEnd = gVideoExportOut;
                 if (next <= playEnd)
                     request_video_frame(next);
+                else if (gOptVideoLoop)
+                {
+                    int loopStart = (gVideoExportIn >= 0 && gVideoExportIn <= playEnd) ? gVideoExportIn : 0;
+                    request_video_frame(loopStart);
+                }
                 else
                     gVideoPlaying = false;
             }

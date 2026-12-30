@@ -729,6 +729,14 @@ public:
 		ImGui::PopStyleVar();
 	}
 
+	virtual int cell_height()
+	{
+		int cs = mOptCellSize;
+		if (cs < 0) cs = 0;
+		if (cs > 3) cs = 3;
+		return 8 >> cs;
+	}
+
 	virtual void cell_inspect(int cellX, int cellY, int view, char *out, size_t cap)
 	{
 		if (!out || cap == 0) return;
