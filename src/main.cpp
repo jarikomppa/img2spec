@@ -1974,8 +1974,7 @@ int main(int aParamc, char**aParams)
 				ImGui::Separator();
 				if (ImGui::Button("Noise", ImVec2(-1, 0))) { addModifier(new NoiseModifier); }
 				if (ImGui::Button("Ordered Dither", ImVec2(-1, 0))) { addModifier(new OrderedDitherModifier); }
-			// widest button defines the window width, so we can't set it to "auto size"
-			if (ImGui::Button("Error Diffusion Dither" /*, ImVec2(-1, 0)*/)) { addModifier(new ErrorDiffusionDitherModifier); }
+			if (ImGui::Button("Error Diffusion Dither", ImVec2(-1, 0))) { addModifier(new ErrorDiffusionDitherModifier); }
 			if (ImGui::Button("Mono Dither", ImVec2(-1, 0))) { addModifier(new MonoDitherModifier); }
 			}
 			ImGui::End();
