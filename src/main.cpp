@@ -99,6 +99,10 @@ bool gWindowZoomedInput = false;
 bool gWindowZoomedModified = false;
 bool gWindowAttribBitmap = false;
 bool gWindowHistograms = false;
+bool gWindowCellInspector = false;
+int gHoverCellX = -1;
+int gHoverCellY = -1;
+int gHoverView = -1;
 bool gWindowOptions = false;
 bool gWindowModifierPalette = false;
 bool gWindowAbout = false;
@@ -747,6 +751,7 @@ void loadworkspace(char *aFilename = nullptr)
 				READCONFIG(gWindowAttribBitmap);
 				READCONFIG(gWindowHelp);
 				READCONFIG(gWindowHistograms);
+				READCONFIG(gWindowCellInspector);
 				READCONFIG(gWindowModifierPalette);
 				READCONFIG(gWindowOptions);
 				READCONFIG(gWindowZoomedOutput);
@@ -798,6 +803,7 @@ bool saveworkspace_to(const char *FileName)
 	WRITECONFIG(gWindowAttribBitmap);
 	WRITECONFIG(gWindowHelp);
 	WRITECONFIG(gWindowHistograms);
+	WRITECONFIG(gWindowCellInspector);
 	WRITECONFIG(gWindowModifierPalette);
 	WRITECONFIG(gWindowOptions);
 	WRITECONFIG(gWindowZoomedOutput);
@@ -1394,6 +1400,7 @@ static void build_default_dock_layout(ImGuiID dockspace_id)
 	ImGui::DockBuilderDockWindow("Options", dock_left);
 	ImGui::DockBuilderDockWindow("Attrib/bitmap", dock_bottom);
 	ImGui::DockBuilderDockWindow("Histograms", dock_bottom);
+	ImGui::DockBuilderDockWindow("Cell inspector", dock_bottom);
 	ImGui::DockBuilderFinish(dockspace_id);
 }
 
@@ -1740,6 +1747,7 @@ int main(int aParamc, char**aParams)
 				ImGui::Separator();
 				if (ImGui::MenuItem("Attribute/bitmap", 0, &gWindowAttribBitmap)) {}
 				if (ImGui::MenuItem("Histogram", 0, &gWindowHistograms)) {}
+				if (ImGui::MenuItem("Cell inspector", 0, &gWindowCellInspector)) {}
 				if (ImGui::MenuItem("Modifier palette", 0, &gWindowModifierPalette)) {}
 				ImGui::Separator();
 				if (ImGui::MenuItem("Zoomed output", 0, &gWindowZoomedOutput)) {}
@@ -2038,6 +2046,19 @@ int main(int aParamc, char**aParams)
 			if (ImGui::Begin("Zoomed input", &gWindowZoomedInput))
 			{
 				gDevice->zoomed(2);
+			}
+			ImGui::End();
+		}
+
+		if (gWindowCellInspector)
+		{
+			if (ImGui::Begin("Cell inspector", &gWindowCellInspector))
+			{
+				char ibuf[512];
+				ibuf[0] = 0;
+				if (gDevice)
+					gDevice->cell_inspect(gHoverCellX, gHoverCellY, gHoverView, ibuf, sizeof(ibuf));
+				ImGui::TextUnformatted(ibuf);
 			}
 			ImGui::End();
 		}

@@ -321,6 +321,12 @@ public:
 						ImVec2((8 / 1024.0f) * (j + 0), (cellht / (float)gDevice->mYRes) * (i + 0) * (gDevice->mYRes / 512.0f)),
 						ImVec2((8 / 1024.0f) * (j + 1), (cellht / (float)gDevice->mYRes) * (i + 1) * (gDevice->mYRes / 512.0f)));
 
+					if (ImGui::IsItemHovered())
+					{
+						gHoverCellX = j;
+						gHoverCellY = i;
+						gHoverView = aWhich;
+					}
 					if (j != (gDevice->mXRes / 8) - 1)
 					{
 						ImGui::SameLine();
