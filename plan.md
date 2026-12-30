@@ -121,9 +121,11 @@
 ## P2. Производительность
 
 - [ ] **ScalePos / stbir**
-  - Кэш результата `stbir_resize_uint8` по `(размер входа, mScale, mX, mY,
-    mHQ)` для повторяющихся кадров/превью; оценить многопоточный/более
-    быстрый ресемплинг (сейчас ~2.8 мс/кадр на 320x200→256x192).
+  - Сделано: identity fast-path (mHQ && mScale==1 && mX==0 && mY==0 &&
+    источник совпадает с разрешением устройства) — memcpy вместо stbir;
+    golden/CLI byte-identical, CTest 12/12.
+  - Осталось: кэш resample для повторяющихся кадров/превью, ускорение
+    самого stbir на 320x200→256x192 (~2.8 мс/кадр).
 - [ ] **ZX3x64**
   - Поиск по 208 цветам (~3.4 мс сверх `zx_base`): ускорение без изменения
     tie-break (кэш/пространственное разбиение/квантование с проверкой).
@@ -187,9 +189,9 @@
       `gOptImagesDocked` из Config или явно документировать.
 - [ ] Инвентаризация тестов: `golden_pipe`, `cli_export`,
       `keyframes_semantics`, `frame_loader`, `history_selftest`,
-      `preset_selftest`, `cell_selftest`, `dither_determinism`, `ui_smoke`,
-      `batch_cli`, `video_export_e2e` (skip 77 без ffmpeg) — 11 CTest-тестов.
-      Осталось: тест автосейва.
+      `preset_selftest`, `cell_selftest`, `autosave_selftest`,
+      `dither_determinism`, `ui_smoke`, `batch_cli`, `video_export_e2e`
+      (skip 77 без ffmpeg) — 12 CTest-тестов, все зелёные.
 - [ ] Обновить документацию:
   - `README.md`/`README_ru.md`: убрать «GUI export only on Windows»,
     устаревший раздел Visual Studio/v120;

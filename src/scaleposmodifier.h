@@ -87,6 +87,20 @@ public:
 	{
 		if (gDirtyPic && gSourceImageData)
 		{
+			// Fast path (P2): source already matches the device resolution and
+			// the modifier is a 1:1 copy (common video workflow where the
+			// decoder scales to device size). Skip stbir entirely.
+			if (mHQ && mScale == 1.0f && mX == 0 && mY == 0 &&
+				gSourceImageX == gDevice->mXRes && gSourceImageY == gDevice->mYRes)
+			{
+				int n = gDevice->mXRes * gDevice->mYRes;
+				memcpy(gBitmapOrig, gSourceImageData, (size_t)n * 4);
+				for (int k = 0; k < n; k++)
+					gBitmapOrig[k] |= 0xff000000;
+				update_texture(gTextureOrig, gBitmapOrig);
+				bitmap_to_float(gBitmapOrig);
+				return;
+			}
 			int i, j;
 			int h = (int)floor(gSourceImageY * mScale);
 			int w = (int)floor(gSourceImageX * mScale);
