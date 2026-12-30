@@ -1,0 +1,57 @@
+# M5: Product layer (v5.9) — preview modes, autosave; fix for Scale/Position
+
+This increment starts M5 with two workflow features and fixes a long-standing
+Scale/Position bug discovered during UI testing.
+
+## Fix: Scale/Position on the generated image
+
+`ScalePosModifier::process()` resamples from `gSourceImageData`, which was
+only allocated for images loaded from disk (or video frames). The startup
+fractal filled `gBitmapOrig` directly, so on a fresh launch (no loaded image)
+changing **Scale** / **X/Y offset** had no visible effect in the viewport.
+
+* `generateimg()` now registers the generated fractal as the source image
+  (`gSourceImageData`, `gSourceImageX/Y`) via the same RGBA buffer layout as
+  `loadimg()`.
+* The GUI `gDirtyPic` refresh checks `gSourceImageName && gSourceImageData`
+  before reloading from disk, otherwise it regenerates the fractal, so
+  adjusting Scale/Position on the generated image no longer touches the file
+  dialog and updates live.
+* Loaded images keep the previous behaviour (reload from disk + resample).
+
+## Preview modes in the Image window
+
+A mode selector row (`All | Original | Modified | Result`) sits at the top of
+the Image window:
+
+* **All** (default) keeps the original side-by-side layout with the three
+  `Original` / `Modified` / `Result` checkboxes.
+* **Original**, **Modified**, **Result** show a single enlarged view (with the
+  existing hover magnifier tooltip) — convenient in narrow docked layouts.
+* The checkboxes are hidden in single-view modes; the preview mode is a
+  runtime UI state (not stored in `.isw`).
+
+## Autosave and recovery
+
+* `saveworkspace_to(path)` factors the workspace writer out of
+  `saveworkspace()` (same `.isw` v4 format, including window flags).
+* While settings change (`history` edit tracking), the workspace is written to
+  `<startup dir>/img2spec_autosave.isw` at most once every 60 seconds; it is
+  skipped during active video export.
+* **File → Recover autosave** loads that file if it exists.
+* **Options → Autosave every 60 s** toggles the behaviour (enabled by
+  default). Autosave is not triggered by a clean startup without edits.
+
+## Tests
+
+* CTest 5/5 (history_selftest, golden_pipe 12/12 exact, cli_export 4/4 exact,
+  keyframes_semantics, frame_loader) — unchanged baselines.
+* GUI smoke: default fractal + `zx_filters.isw` shows Modified scaled/shifted
+  (ScalePos working), preview mode row renders; window with `pattern.png`
+  keeps working for loaded images.
+
+## Still open for M5/M6
+
+* Dither pattern gallery with previews, cell inspector panel.
+* Workspace autosave restore prompt and preset quick-access polish.
+* Release packaging/baselines for Linux/macOS (M6).

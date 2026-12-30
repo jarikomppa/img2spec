@@ -595,6 +595,18 @@ static Uint32 s_histLastEditTick = 0;
 static const size_t kHistMax = 64;
 static const Uint32 kHistDebounceMs = 500;
 
+// Autosave (M5): periodically write the workspace to img2spec_autosave.isw in
+// the startup directory when settings changed; File -> Recover autosave loads it.
+int gOptAutosave = 1;
+static bool s_autosaveDirty = false;
+static Uint32 s_autosaveLastTick = 0;
+static const Uint32 kAutosaveIntervalMs = 60000;
+
+static void autosave_path(char *out, size_t cap)
+{
+	_snprintf(out, cap, "%s" PATH_SEP "img2spec_autosave.isw", gStartupCwd);
+}
+
 static std::string history_serialize()
 {
 	build_applystack();
@@ -644,6 +656,7 @@ static void history_note_change()
 	}
 	s_histCurrent = cur;
 	s_histLastEditTick = SDL_GetTicks();
+	s_autosaveDirty = true;
 }
 
 static void history_set_baseline()
@@ -664,6 +677,7 @@ static void history_apply(const std::string &state)
 	s_histCurrent = state;
 	s_histReady = true;
 	s_histPending = false;
+	s_autosaveDirty = true;
 	gDirty = 1;
 	gDirtyPic = 1;
 }
@@ -769,6 +783,43 @@ void loadworkspace(char *aFilename = nullptr)
 }
 
 
+bool saveworkspace_to(const char *FileName)
+{
+	if (!FileName || !FileName[0]) return false;
+	JSON_Value *root_value = json_value_init_object();
+	if (!root_value) return false;
+	JSON_Object *root = json_value_get_object(root_value);
+	json_object_dotset_string(root, "About.WhatIsThis", "Image Spectrumizer " VERSION " workspace file");
+	json_object_dotset_string(root, "About.Magic", "0x50534D49");
+	json_object_dotset_number(root, "About.Version", 4);
+
+#define WRITECONFIG(x) json_object_dotset_number(root, "Config." #x, x);
+	WRITECONFIG(gWindowAbout);
+	WRITECONFIG(gWindowAttribBitmap);
+	WRITECONFIG(gWindowHelp);
+	WRITECONFIG(gWindowHistograms);
+	WRITECONFIG(gWindowModifierPalette);
+	WRITECONFIG(gWindowOptions);
+	WRITECONFIG(gWindowZoomedOutput);
+	WRITECONFIG(gWindowZoomedModified);
+	WRITECONFIG(gWindowZoomedInput);
+	WRITECONFIG(gOptShowOriginal);
+	WRITECONFIG(gOptShowModified);
+	WRITECONFIG(gOptShowResult);
+	WRITECONFIG(gOptImagesDocked);
+	WRITECONFIG(gOptTrackFile);
+	WRITECONFIG(gOptTopmost);
+	WRITECONFIG(gDeviceId);
+#undef WRITECONFIG
+
+	build_applystack();
+	serialize_snapshot_to_json(root);
+
+	int rc = json_serialize_to_file_pretty(root_value, FileName);
+	json_value_free(root_value);
+	return rc == JSONSuccess;
+}
+
 void saveworkspace()
 {
     const char *FileName;
@@ -778,37 +829,7 @@ void saveworkspace()
                                        "All Files (" ALL_FILES ")\0" ALL_FILES "\0\0",
                                "isw")))
 	{
-		JSON_Value *root_value = json_value_init_object();
-		JSON_Object *root = json_value_get_object(root_value);
-		json_object_dotset_string(root, "About.WhatIsThis", "Image Spectrumizer " VERSION " workspace file");
-		json_object_dotset_string(root, "About.Magic", "0x50534D49");
-		json_object_dotset_number(root, "About.Version", 4);
-
-#define WRITECONFIG(x) json_object_dotset_number(root, "Config." #x, x);
-		WRITECONFIG(gWindowAbout);
-		WRITECONFIG(gWindowAttribBitmap);
-		WRITECONFIG(gWindowHelp);
-		WRITECONFIG(gWindowHistograms);
-		WRITECONFIG(gWindowModifierPalette);
-		WRITECONFIG(gWindowOptions);
-		WRITECONFIG(gWindowZoomedOutput);
-		WRITECONFIG(gWindowZoomedModified);
-		WRITECONFIG(gWindowZoomedInput);
-		WRITECONFIG(gOptShowOriginal);
-		WRITECONFIG(gOptShowModified);
-		WRITECONFIG(gOptShowResult);
-		WRITECONFIG(gOptImagesDocked);
-		WRITECONFIG(gOptTrackFile);
-		WRITECONFIG(gOptTopmost);
-		WRITECONFIG(gDeviceId);
-#undef WRITECONFIG
-
-		build_applystack();
-		serialize_snapshot_to_json(root);
-
-		json_serialize_to_file_pretty(root_value, FileName);
-		json_value_free(root_value);
-
+		saveworkspace_to(FileName);
 	}
 	gDirty = 1;
 	gDirtyPic = 1;
@@ -1678,6 +1699,13 @@ int main(int aParamc, char**aParams)
 				if (ImGui::MenuItem("Topmost window", 0, (bool*)&gOptTopmost)) { gDirty = 1; };
 				ImGui::Separator();
 				if (ImGui::MenuItem("Load workspace")) { loadworkspace(); }
+				if (ImGui::MenuItem("Recover autosave"))
+				{
+					char ap[MAX_PATH];
+					autosave_path(ap, sizeof(ap));
+					FILE *af = fopen(ap, "rb");
+					if (af) { fclose(af); loadworkspace(ap); }
+				}
 				ImGui::Separator();
 				if (ImGui::MenuItem("Save workspace")) { saveworkspace(); }
 				ImGui::Separator();
@@ -1973,6 +2001,7 @@ int main(int aParamc, char**aParams)
 				ImGui::Separator();
 				ImGui::Combo("Track changes to source image", &gOptTrackFile, "Do not track\0Reload when changed\0");
 				if (ImGui::Combo("Keep window topmost", &gOptTopmost, "Normal window\0Topmost window\0")) gDirty = 1;
+				{ bool t = (gOptAutosave != 0); if (ImGui::Checkbox("Autosave every 60 s", &t)) gOptAutosave = t ? 1 : 0; }
 			}
 			ImGui::End();
 		}
@@ -2204,9 +2233,24 @@ int main(int aParamc, char**aParams)
 		}
 		
 		ImGui::Begin("Image");
-	
 
-		if (gOptShowOriginal)
+		// Preview mode selector (M5): All (side-by-side) or a single view tab.
+		static int s_previewMode = 0;
+		{
+			const char *previewModes[] = { "All", "Original", "Modified", "Result" };
+			for (int pi = 0; pi < 4; pi++)
+			{
+				if (pi) ImGui::SameLine();
+				if (ImGui::Selectable(previewModes[pi], s_previewMode == pi, 0,
+					ImVec2(ImGui::CalcTextSize(previewModes[pi]).x + 16.0f, 0.0f)))
+					s_previewMode = pi;
+			}
+		}
+		bool showOrig = (s_previewMode == 0) ? (gOptShowOriginal != 0) : (s_previewMode == 1);
+		bool showMod = (s_previewMode == 0) ? (gOptShowModified != 0) : (s_previewMode == 2);
+		bool showRes = (s_previewMode == 0) ? (gOptShowResult != 0) : (s_previewMode == 3);
+
+		if (showOrig)
 		{
 			ImVec2 tex_screen_pos = ImGui::GetCursorScreenPos();
 			ImGui::Image((ImTextureID)gTextureOrig, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
@@ -2221,10 +2265,10 @@ int main(int aParamc, char**aParams)
 				ImGui::ImageWithBg((ImTextureID)gTextureOrig, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
 				ImGui::EndTooltip();
 			}
-			if (gOptShowModified || gOptShowResult) { ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine(); }
+			if (showMod || showRes) { ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine(); }
 		}
 
-		if (gOptShowModified)
+		if (showMod)
 		{
 			ImVec2 tex_screen_pos = ImGui::GetCursorScreenPos();
 			ImGui::Image((ImTextureID)gTextureProc, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
@@ -2239,10 +2283,10 @@ int main(int aParamc, char**aParams)
 				ImGui::ImageWithBg((ImTextureID)gTextureProc, ImVec2(128, 128), uv0, uv1, ImColor(255, 255, 255, 255), ImColor(255, 255, 255, 128));
 				ImGui::EndTooltip();
 			}
-			if (gOptShowResult) { ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine(); }
+			if (showRes) { ImGui::SameLine(); ImGui::Text(" "); ImGui::SameLine(); }
 		}
 
-		if (gOptShowResult)
+		if (showRes)
 		{
 			ImVec2 tex_screen_pos = ImGui::GetCursorScreenPos();
 			ImGui::Image((ImTextureID)gTextureSpec, picsize, ImVec2(0, 0), ImVec2(gDevice->mXRes / 1024.0f, gDevice->mYRes / 512.0f));
@@ -2262,9 +2306,12 @@ int main(int aParamc, char**aParams)
 
 		}
 
-		ImGui::Checkbox("Original", &gOptShowOriginal); ImGui::SameLine();
-		ImGui::Checkbox("Modified", &gOptShowModified); ImGui::SameLine();
-		ImGui::Checkbox("Result", &gOptShowResult);
+		if (s_previewMode == 0)
+		{
+			ImGui::Checkbox("Original", &gOptShowOriginal); ImGui::SameLine();
+			ImGui::Checkbox("Modified", &gOptShowModified); ImGui::SameLine();
+			ImGui::Checkbox("Result", &gOptShowResult);
+		}
 
 		if (gVideoMode)
 		{
@@ -2661,6 +2708,26 @@ int main(int aParamc, char**aParams)
 		// Debounced keyframe sidecar write: flush ~500ms after the last change (2.3)
 		if (gKeyframesSidecarDirty && SDL_GetTicks() - gKeyframesSidecarLastChange >= 500)
 			keyframe_flush_sidecar();
+
+		// Periodic workspace autosave (M5)
+		{
+			Uint32 now = SDL_GetTicks();
+			if (s_autosaveDirty && s_autosaveLastTick == 0)
+				s_autosaveLastTick = now;
+			if (gOptAutosave && s_autosaveDirty && !gVideoExportActive
+				&& now - s_autosaveLastTick >= kAutosaveIntervalMs)
+			{
+				char ap[MAX_PATH];
+				autosave_path(ap, sizeof(ap));
+				if (saveworkspace_to(ap))
+				{
+					s_autosaveDirty = false;
+					s_autosaveLastTick = 0;
+				}
+				else
+					s_autosaveLastTick = now;
+			}
+		}
 
         // Rendering
         glViewport(0, 0, (int)ImGui::GetIO().DisplaySize.x, (int)ImGui::GetIO().DisplaySize.y);
