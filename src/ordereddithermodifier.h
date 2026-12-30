@@ -1,8 +1,11 @@
+#include "dither_gallery.h"
+
 class OrderedDitherModifier : public Modifier
 {
 public:
 	float mV;       // strength 0..2 (additive threshold amplitude scale)
 	int mOnce;
+	bool mShowGallery;
 	int mXOfs, mYOfs;
 	int mMatrix;    // 0..42, LD_ORDERED (legacy 0..4 map to Bayer 2/3/3/4/8)
 	float mSigma;   // pre-jitter 0..0.2 (bridge extension: upstream color has no sigma)
@@ -72,6 +75,7 @@ public:
 	{
 		mV = 1.0f;
 		mOnce = 0;
+		mShowGallery = false;
 		mXOfs = 0;
 		mYOfs = 0;
 		mMatrix = 3; // Bayer 8x8 (closest to old default index 4 visually)
@@ -121,7 +125,17 @@ public:
 			if (ImGui::Button("-##matrix")) { gDirty = 1; mMatrix = (mMatrix + LD_ORDERED_COUNT - 1) % LD_ORDERED_COUNT; } ImGui::SameLine();
 			if (ImGui::Button("+##matrix")) { gDirty = 1; mMatrix = (mMatrix + LD_ORDERED_COUNT + 1) % LD_ORDERED_COUNT; } ImGui::SameLine();
 			if (ImGui::Button("Reset##matrix     ")) { gDirty = 1; mMatrix = 3; } ImGui::SameLine();
+			if (ImGui::Button(mShowGallery ? "Hide gallery##matrix" : "Gallery##matrix")) mShowGallery = !mShowGallery;
 			ImGui::Text("Matrix");
+			if (mShowGallery)
+			{
+				int sel = mMatrix;
+				if (LD_PatternGallery(0, &sel, mCompare))
+				{
+					mMatrix = sel;
+					gDirty = 1;
+				}
+			}
 
 			if (mMatrix == LD_ORDERED_FIXED || mMatrix == LD_ORDERED_FIXED + 1)
 			{

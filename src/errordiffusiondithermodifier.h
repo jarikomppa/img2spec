@@ -1,7 +1,10 @@
+#include "dither_gallery.h"
+
 class ErrorDiffusionDitherModifier : public Modifier
 {
 public:
 	float mV;        // strength 0..2
+	bool mShowGallery;
 	int mModel;      // 0..18, LD_ERRDIFF (0..6 keep legacy order)
 	int mDirection;  // 0 L-R, 1 R-L, 2 bidir L-first, 3 bidir R-first
 	float mSigma;    // pre-jitter 0..1 (bridge extension: upstream color has no sigma)
@@ -57,6 +60,7 @@ public:
 		mV = 1;
 		mModel = 0;
 		mOnce = 0;
+		mShowGallery = false;
 		mDirection = 0;
 		mSigma = 0;
 		mCompare = 1; // sRGB
@@ -99,7 +103,17 @@ public:
 			if (ImGui::Button("-##model")) { gDirty = 1; mModel = (mModel + LD_ERRDIFF_COUNT - 1) % LD_ERRDIFF_COUNT; } ImGui::SameLine();
 			if (ImGui::Button("+##model")) { gDirty = 1; mModel = (mModel + LD_ERRDIFF_COUNT + 1) % LD_ERRDIFF_COUNT; } ImGui::SameLine();
 			if (ImGui::Button("Reset##model     ")) { gDirty = 1; mModel = 0; } ImGui::SameLine();
+			if (ImGui::Button(mShowGallery ? "Hide gallery##model" : "Gallery##model")) mShowGallery = !mShowGallery;
 			ImGui::Text("Model");
+			if (mShowGallery)
+			{
+				int sel = mModel;
+				if (LD_PatternGallery(1, &sel, mCompare))
+				{
+					mModel = sel;
+					gDirty = 1;
+				}
+			}
 
 			if (ImGui::Combo("##Direction  ", &mDirection, "Left-right\0Right-left\0Bidirectional, left-right first\0Bidirectional, right-left first\0")) { gDirty = 1; } ImGui::SameLine();
 			if (ImGui::Button("-##Direction")) { gDirty = 1; mDirection = (mDirection + 4 - 1) % 4; } ImGui::SameLine();

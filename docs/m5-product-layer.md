@@ -50,8 +50,25 @@ the Image window:
   (ScalePos working), preview mode row renders; window with `pattern.png`
   keeps working for loaded images.
 
+## Dither pattern gallery with previews
+
+`src/dither_gallery.h` adds a gallery panel to **Ordered Dither** (43
+matrices) and **Error Diffusion Dither** (19 kernels):
+
+* A `Gallery` button next to the pattern selector toggles a grid of 64x40
+  preview thumbnails. Each thumbnail is produced by running the corresponding
+  libdither kernel on a grayscale ramp with the current device palette and
+  color-distance mode, so the preview matches real output.
+* Clicking a thumbnail selects that pattern (sets `gDirty`), hovering shows
+  the pattern name, the selected cell has a highlight border.
+* The atlas texture is cached per kind/device/palette/compare and rebuilt only
+  when the device or comparison mode changes. Generation is one-shot and runs
+  in a few milliseconds; it requires a GL context (GUI only).
+* `src/dither_gallery.h` is listed in CMake sources; thumbnails are not
+  recomputed per frame.
+
 ## Still open for M5/M6
 
-* Dither pattern gallery with previews, cell inspector panel.
+* Cell inspector panel, mono-dither family previews, presets quick-access polish.
 * Workspace autosave restore prompt and preset quick-access polish.
 * Release packaging/baselines for Linux/macOS (M6).

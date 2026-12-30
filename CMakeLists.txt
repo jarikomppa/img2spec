@@ -76,6 +76,7 @@ set(SOURCES
         src/errordiffusiondithermodifier.h
         src/monodithermodifier.h
         src/dither_bridge.h
+        src/dither_gallery.h
         src/contrastmodifier.h
         src/superblackmodifier.h
         src/curvemodifier.h
