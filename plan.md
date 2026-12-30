@@ -105,10 +105,10 @@
   - Сделано: окно Keyframes (список ключей с переходом по клику,
     Add/Update, Delete, Copy/Paste, Interpolate; dockable, Config
     gWindowKeyframes).
-  - Сделано также: easing интерполяции (Linear / Ease in-out в окне
-    Keyframes, Config.gOptKeyEase).
-  - Осталось: превью ключей/число модификаторов в списке, индикация
-    «ключ изменён относительно live-состояния», отмена правок ключей.
+  - Сделано также: easing интерполяции (Linear / Ease in-out, Config),
+    число модификаторов в списке ключей.
+  - Осталось: превью ключей, индикация «ключ изменён относительно
+    live-состояния», отмена правок ключей.
 - [x] **Кэширование окон** — `attr_bitm()` кэширует текстуры по
   `gImageEpoch`; Zoomed-окна рисуются одним `InvisibleButton` + `DrawList::AddImage`
   (`Device::zoomed_cells_draw`, ZX/ZX3x64/ZXHalfTile/C64Hires/C64Multicolor).
@@ -168,9 +168,10 @@
   - Библиотека встроенных пресетов, привязка пресетов к видео/keyframes,
     MRU последних файлов, автосейв рядом с видео.
 - [ ] **Видео**
-  - Очередь экспорта, пресеты экспорта (платформы/соцсети/ретро),
-    A/B split-view до/после, экспорт только диапазона уже есть; показать
-    оценки времени/размера.
+  - Сделано: пресеты экспорта в окне Export (Custom / MP4 x1 CRF20 /
+    MP4 x4 CRF17 / MKV x2 CRF18 / GIF x2).
+  - Осталось: очередь экспорта, A/B split-view до/после, оценки
+    времени/размера.
 - [ ] **Кастомные палитры/устройства**
   - Импорт/редактор палитры, пользовательские форматы дампов.
 
@@ -186,9 +187,9 @@
       `gOptImagesDocked` из Config или явно документировать.
 - [ ] Инвентаризация тестов: `golden_pipe`, `cli_export`,
       `keyframes_semantics`, `frame_loader`, `history_selftest`,
-      `preset_selftest`, `dither_determinism`, `ui_smoke`, `batch_cli`,
-      `video_export_e2e` (skip 77 без ffmpeg) — 10 CTest-тестов.
-      Осталось: `--cell-selftest`, тест автосейва.
+      `preset_selftest`, `cell_selftest`, `dither_determinism`, `ui_smoke`,
+      `batch_cli`, `video_export_e2e` (skip 77 без ffmpeg) — 11 CTest-тестов.
+      Осталось: тест автосейва.
 - [ ] Обновить документацию:
   - `README.md`/`README_ru.md`: убрать «GUI export only on Windows»,
     устаревший раздел Visual Studio/v120;
