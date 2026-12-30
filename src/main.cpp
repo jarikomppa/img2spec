@@ -2533,6 +2533,22 @@ int main(int aParamc, char**aParams)
 		{
 			if (ImGui::Begin("Export video", &gWindowExport))
 			{
+				// One-time ffmpeg/ffprobe availability check with manual recheck.
+				static int s_exportToolsState = -1; // -1 unknown, 0 ok, 1 missing
+				if (s_exportToolsState == -1)
+				{
+					platform::ProcessResult a = platform::run_capture({ "ffmpeg", "-version" });
+					platform::ProcessResult b = platform::run_capture({ "ffprobe", "-version" });
+					s_exportToolsState = (a.started && a.exit_code == 0 && b.started && b.exit_code == 0) ? 0 : 1;
+				}
+				if (s_exportToolsState == 0)
+					ImGui::TextColored(ImVec4(0.45f, 0.9f, 0.55f, 1.0f), "ffmpeg / ffprobe: OK");
+				else
+				{
+					ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "ffmpeg / ffprobe not found in PATH");
+					ImGui::SameLine();
+					if (ImGui::Button("Recheck")) s_exportToolsState = -1;
+				}
 				ImGuiInputTextFlags flags = gVideoExportActive ? ImGuiInputTextFlags_ReadOnly : 0;
 				ImGui::InputText("Output file", gOptExportFilename, 1024, flags);
 				int maxFrame = (gVideoTotalFrames > 1) ? (gVideoTotalFrames - 1) : 0;

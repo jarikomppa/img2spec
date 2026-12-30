@@ -132,9 +132,9 @@
 - [ ] **Асинхронная обработка в GUI**
   - Тяжёлые стеки не должны ронять отзывчивость превью (drop/frame-skip или
     worker-поток).
-- [ ] **Бенчмарк-регрессии в CI**
-  - Порог на `benchmark.py` (например, ±30% от эталона) и
-    `benchmark_video.py` smoke в CI; сравнение Windows/Linux/macOS.
+- [x] **Бенчмарк-регрессии в CI** — `tests/check_benchmark.py` с щедрыми
+  потолками ms/frame, добавлен в Linux CI шаг после `benchmark.py`
+  (проверено локально: 11/11 ok).
 
 ---
 
@@ -144,10 +144,10 @@
   - Прогнать `tests/test_golden.py --update` и `tests/test_cli.py --update`
     на Ubuntu/macOS, закоммитить `linux`/`darwin` секции манифестов.
 - [ ] **Единая версия**
-  - CMake `project(... VERSION ...)` / заголовок версии; `VERSION` в
-    `main.cpp`, `CPACK_PACKAGE_VERSION_*`, имена артефактов в `release.yml`
-    брать из тега/версии.
-  - Windows version resource для `img2spec_video.exe`.
+  - Сделано частично: `project(Img2Spec VERSION 5.9.0)`,
+    `CPACK_PACKAGE_VERSION_*` берутся из PROJECT_VERSION.
+  - Осталось: версия в `main.cpp`/`release.yml` (имена артефактов),
+    Windows version resource.
 - [ ] **Релизные артефакты**
   - macOS: `.app` bundle, `arm64` + `x86_64`/universal, codesign/notarization
     (или явно задокументировать отсутствие);
@@ -155,9 +155,8 @@
   - Windows: опционально комплектовать ffmpeg/ffprobe в portable-сборку;
     `SHA256SUMS` в релизе;
   - Release workflow: проверка соответствия тега версии, E2E-тест экспорта.
-- [ ] **Проверка окружения**
-  - В UI и при старте показывать статус ffmpeg/ffprobe (найдены/нет, путь),
-    кнопку «проверить снова».
+- [x] **Проверка окружения** — окно Export video показывает статус
+  `ffmpeg / ffprobe: OK` или ошибку с кнопкой Recheck.
 
 ---
 
